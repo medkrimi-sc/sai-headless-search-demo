@@ -1,7 +1,11 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  output: 'export',
   trailingSlash: true,
+  experimental: {
+    outputFileTracingIncludes: {
+      '/**': ['./data/products.json.gz'],
+    },
+  },
 };
 
 module.exports = nextConfig;

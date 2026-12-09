@@ -1,30 +1,48 @@
-import Link from 'next/link';
-import { getProducts } from '@/lib/products';
+import { getBrands, getProducts, getTopCategories } from '@/lib/products';
+import CatalogBrowser, { type CatalogItemSummary } from './components/CatalogBrowser';
 
 export default function HomePage() {
   const products = getProducts();
+  const brands = getBrands();
+  const categories = getTopCategories();
+
+  const initialItems: CatalogItemSummary[] = products.slice(0, 24).map((p) => ({
+    slug: p.slug,
+    partNumber: p.partNumber,
+    name: p.name,
+    brand: p.brand,
+    topCategory: p.topCategory,
+    category: p.category,
+    modelNumber: p.modelNumber,
+    listPriceUsd: p.listPriceUsd,
+    thumbnail: p.thumbnail,
+    attachmentCount: p.attachments.length,
+  }));
+
   return (
     <main>
-      <h1>Watts Shop</h1>
-      <p style={{ marginBottom: '1.5rem' }}>Snow melting & floor heating products</p>
-      <ul style={{ listStyle: 'none', padding: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '1.5rem' }}>
-        {products.map((p) => (
-          <li key={p.slug}>
-            <Link href={`/products/${p.slug}/`} style={{ display: 'block' }}>
-              {p.thumbnail && (
-                <img
-                  src={p.thumbnail}
-                  alt=""
-                  width={180}
-                  height={180}
-                  style={{ objectFit: 'cover', borderRadius: 4, marginBottom: '0.5rem' }}
-                />
-              )}
-              <strong>{p.name}</strong>
-            </Link>
-          </li>
-        ))}
-      </ul>
+      <header className="site-header">
+        <div>
+          <h1>Watts Data Exchange Catalog</h1>
+          <p className="subtitle">
+            {products.length.toLocaleString('en-US')} products across {brands.length} brands and {categories.length} categories
+          </p>
+        </div>
+        <div className="header-links">
+          <a href="/api/products" target="_blank" rel="noreferrer">
+            JSON API
+          </a>
+          <a href="/sitemap.xml" target="_blank" rel="noreferrer">
+            Sitemap
+          </a>
+        </div>
+      </header>
+      <CatalogBrowser
+        initialItems={initialItems}
+        initialTotal={products.length}
+        brands={brands}
+        categories={categories}
+      />
     </main>
   );
 }
