@@ -16,35 +16,85 @@ const baseUrl =
 
 const gzPath = path.join(process.cwd(), 'data', 'products.json.gz');
 const products = JSON.parse(zlib.gunzipSync(fs.readFileSync(gzPath)).toString('utf8'));
-
-const urls = [
-  { loc: baseUrl + '/', priority: '1', changefreq: 'weekly' },
-  ...products.map((p) => ({
-    loc: `${baseUrl}/products/${p.slug}/`,
-    priority: '0.8',
-    changefreq: 'weekly',
-  })),
-];
-
 const lastmod = new Date().toISOString();
-const urlEntries = urls
-  .map(
-    (u) => `  <url>
+
+function buildSitemapXml(items) {
+  const urls = [
+    { loc: baseUrl + '/', priority: '1', changefreq: 'weekly' },
+    ...items.map((p) => ({
+      loc: `${baseUrl}/products/${p.slug}/`,
+      priority: '0.8',
+      changefreq: 'weekly',
+    })),
+  ];
+
+  const urlEntries = urls
+    .map(
+      (u) => `  <url>
     <loc>${u.loc}</loc>
     <lastmod>${lastmod}</lastmod>
     <changefreq>${u.changefreq}</changefreq>
     <priority>${u.priority}</priority>
   </url>`
-  )
-  .join('\n');
+    )
+    .join('\n');
 
-const xml = `<?xml version="1.0" encoding="UTF-8"?>
+  return {
+    count: urls.length,
+    xml: `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urlEntries}
 </urlset>
-`;
+`,
+  };
+}
+
+function sampleAcrossBrandsAndCategories(allProducts, maxCount) {
+  // Group by (brand, topCategory); products are already sorted with images & attachments first
+  const buckets = new Map();
+  for (const p of allProducts) {
+    const key = `${p.brand}|||${p.topCategory}`;
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(p);
+  }
+
+  const keys = Array.from(buckets.keys()).sort();
+  const cursors = new Map(keys.map((k) => [k, 0]));
+  const selected = [];
+
+  // Round-robin across all (brand, topCategory) buckets until maxCount is reached
+  while (selected.length < maxCount) {
+    let added = false;
+    for (const k of keys) {
+      if (selected.length >= maxCount) break;
+      const list = buckets.get(k);
+      const idx = cursors.get(k);
+      if (idx < list.length) {
+        selected.push(list[idx]);
+        cursors.set(k, idx + 1);
+        added = true;
+      }
+    }
+    if (!added) break;
+  }
+
+  return selected;
+}
 
 const publicDir = path.join(process.cwd(), 'public');
 if (!fs.existsSync(publicDir)) fs.mkdirSync(publicDir, { recursive: true });
-fs.writeFileSync(path.join(publicDir, 'sitemap.xml'), xml, 'utf8');
-console.log(`Generated public/sitemap.xml (${urls.length} URLs)`);
+
+// 1. Default sitemap with ALL products
+const full = buildSitemapXml(products);
+fs.writeFileSync(path.join(publicDir, 'sitemap.xml'), full.xml, 'utf8');
+console.log(`Generated public/sitemap.xml (${full.count} URLs)`);
+
+// 2. Sample sitemap with max 250 products across all brands and all categories
+const sampleProducts = sampleAcrossBrandsAndCategories(products, 250);
+const sampleBrands = new Set(sampleProducts.map((p) => p.brand)).size;
+const sampleCats = new Set(sampleProducts.map((p) => p.topCategory)).size;
+const sample = buildSitemapXml(sampleProducts);
+fs.writeFileSync(path.join(publicDir, 'sitemap-sample.xml'), sample.xml, 'utf8');
+console.log(
+  `Generated public/sitemap-sample.xml (${sample.count} URLs: 1 home + ${sampleProducts.length} products across ${sampleBrands} brands & ${sampleCats} categories)`
+);

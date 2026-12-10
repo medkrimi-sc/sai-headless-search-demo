@@ -1,15 +1,16 @@
 import type { Metadata } from 'next';
 import { getBaseUrl } from '@/lib/site';
+import { BrandThemeSync } from './components/BrandThemeProvider';
 import './globals.css';
 
 const baseUrl = getBaseUrl();
 
 export const metadata: Metadata = {
-  title: 'Watts Shop',
-  description: 'Snow melting & floor heating products',
+  title: 'SitecoreAI Search Sandbox',
+  description: 'Headless search sandbox powered by SitecoreAI Content SDK Search API',
   openGraph: {
-    title: 'Watts Shop',
-    description: 'Snow melting & floor heating products',
+    title: 'SitecoreAI Search Sandbox',
+    description: 'Headless search sandbox powered by SitecoreAI Content SDK Search API',
     url: `${baseUrl}/`,
   },
 };
@@ -21,7 +22,10 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        <BrandThemeSync />
+        {children}
+      </body>
     </html>
   );
 }

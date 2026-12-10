@@ -1,0 +1,202 @@
+import { NextRequest, NextResponse } from 'next/server';
+import type { FacetField, FacetRequest, SortSetting } from '@sitecore-content-sdk/search';
+import {
+  getSearchService,
+  getSitecoreSearchConfig,
+  normalizeSearchDocument,
+  type SitecoreSearchOverrides,
+} from '@/lib/sitecore-search';
+
+interface SearchPayload {
+  keyphrase?: string;
+  limit?: number;
+  offset?: number;
+  sort?: SortSetting | SortSetting[];
+  facets?: Record<string, string[]>;
+  contextId?: string;
+  searchIndexId?: string;
+  locale?: string;
+}
+
+function extractHeaderOverrides(req: NextRequest): SitecoreSearchOverrides {
+  return {
+    contextId: req.headers.get('x-sitecore-context-id') || undefined,
+    searchIndexId: req.headers.get('x-sitecore-index-id') || undefined,
+    locale: req.headers.get('x-sitecore-locale') || undefined,
+  };
+}
+
+async function executeSearch(payload: SearchPayload, headerOverrides: SitecoreSearchOverrides) {
+  const overrides: SitecoreSearchOverrides = {
+    contextId: payload.contextId || headerOverrides.contextId,
+    searchIndexId: payload.searchIndexId || headerOverrides.searchIndexId,
+    locale: payload.locale || headerOverrides.locale,
+  };
+
+  const ctx = getSearchService(overrides);
+  if (!ctx) {
+    const cfg = getSitecoreSearchConfig(overrides);
+    return NextResponse.json({
+      configured: false,
+      missingVars: cfg.missingVars,
+      total: 0,
+      results: [],
+      facets: [],
+    });
+  }
+
+  const { service, config } = ctx;
+  const keyphrase = payload.keyphrase?.trim() || undefined;
+  const limit = Math.max(1, Math.min(500, Number(payload.limit) || 24));
+  const offset = Math.max(0, Number(payload.offset) || 0);
+
+  const facetFields: FacetField[] = [];
+  if (payload.facets && typeof payload.facets === 'object') {
+    for (const [name, values] of Object.entries(payload.facets)) {
+      const cleaned = Array.isArray(values)
+        ? values.map((v) => String(v).trim()).filter(Boolean)
+        : [];
+      if (cleaned.length > 0) {
+        facetFields.push({
+          name,
+          filters: [
+            {
+              operator: 'eq',
+              value: cleaned.length === 1 ? cleaned[0] : cleaned,
+            },
+          ],
+        });
+      }
+    }
+  }
+
+  const facet: FacetRequest = {
+    all: true,
+    ...(facetFields.length > 0 ? { fields: facetFields } : {}),
+  };
+
+  const requestParams = {
+    searchIndexId: config.searchIndexId,
+    ...(keyphrase ? { keyphrase } : {}),
+    ...(payload.sort ? { sort: payload.sort } : {}),
+    limit,
+    offset,
+    ...(config.locale ? { locale: config.locale } : {}),
+    facet,
+  };
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 10000);
+  const startedAt = Date.now();
+
+  try {
+    let response;
+    let sortFallback = false;
+    let sortError: string | undefined;
+
+    try {
+      response = await service.search(requestParams, { signal: controller.signal });
+    } catch (err) {
+      if (payload.sort) {
+        // The active SitecoreAI index may not have this field marked as sortable.
+        // Retry without server-side sort and apply in-memory sort as a fallback.
+        sortFallback = true;
+        sortError = err instanceof Error ? err.message : String(err);
+        const { sort: _omit, ...fallbackParams } = requestParams;
+        response = await service.search(fallbackParams, { signal: controller.signal });
+      } else {
+        throw err;
+      }
+    }
+
+    clearTimeout(timeoutId);
+
+    const results = (response.results || []).map(normalizeSearchDocument);
+
+    if (sortFallback && payload.sort) {
+      const sortSpec = Array.isArray(payload.sort) ? payload.sort[0] : payload.sort;
+      if (sortSpec) {
+        const dir = sortSpec.order === 'desc' ? -1 : 1;
+        results.sort((a, b) => {
+          if (sortSpec.name === 'listPriceUsd' || sortSpec.name === 'price') {
+            const pa = a.price ?? (dir === 1 ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY);
+            const pb = b.price ?? (dir === 1 ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY);
+            return (pa - pb) * dir;
+          }
+          if (sortSpec.name === 'brand') {
+            return (a.brand || '').localeCompare(b.brand || '', undefined, { sensitivity: 'base' }) * dir;
+          }
+          return (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }) * dir;
+        });
+      }
+    }
+
+    return NextResponse.json({
+      configured: true,
+      latencyMs: Date.now() - startedAt,
+      total: response.total ?? results.length,
+      limit,
+      offset,
+      results,
+      facets: response.facets || [],
+      debug: {
+        searchIndexId: config.searchIndexId,
+        locale: config.locale || null,
+        requestParams,
+        ...(sortFallback ? { sortFallback: true, sortError } : {}),
+      },
+    });
+  } catch (error) {
+    clearTimeout(timeoutId);
+    if (error instanceof RangeError || error instanceof TypeError) {
+      return NextResponse.json(
+        { configured: true, latencyMs: Date.now() - startedAt, error: error.message, total: 0, results: [], facets: [] },
+        { status: 400 }
+      );
+    }
+    const message = error instanceof Error ? error.message : 'Search request failed';
+    return NextResponse.json(
+      { configured: true, latencyMs: Date.now() - startedAt, error: message, total: 0, results: [], facets: [] },
+      { status: 502 }
+    );
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = (await req.json()) as SearchPayload;
+    return await executeSearch(body || {}, extractHeaderOverrides(req));
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON request body' }, { status: 400 });
+  }
+}
+
+export async function GET(req: NextRequest) {
+  const { searchParams } = new URL(req.url);
+  const keyphrase = searchParams.get('q') || searchParams.get('keyphrase') || undefined;
+  const limit = Number(searchParams.get('limit') || '24');
+  const offset = Number(searchParams.get('offset') || '0');
+  const sortField = searchParams.get('sortField')?.trim();
+  const sortOrder = searchParams.get('sortOrder') === 'desc' ? 'desc' : 'asc';
+
+  let facets: Record<string, string[]> | undefined;
+  const facetsParam = searchParams.get('facets');
+  if (facetsParam) {
+    try {
+      facets = JSON.parse(facetsParam);
+    } catch {
+      facets = undefined;
+    }
+  }
+
+  return await executeSearch(
+    {
+      keyphrase,
+      limit,
+      offset,
+      ...(sortField ? { sort: { name: sortField, order: sortOrder } } : {}),
+      facets,
+    },
+    extractHeaderOverrides(req)
+  );
+}

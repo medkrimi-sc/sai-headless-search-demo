@@ -7,3 +7,5 @@ data.zip
 *.xlsx
 
 .vercel
+.env
+.env*.local

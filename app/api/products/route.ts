@@ -11,6 +11,7 @@ function resolveOrigin(req: NextRequest): string {
 
 function toSearchRecord(p: Product, origin: string) {
   const numericPrice = p.listPriceUsd ? Number(p.listPriceUsd) : null;
+  const numericNewPrice = p.newListPriceUsd ? Number(p.newListPriceUsd) : null;
   return {
     id: p.partNumber || p.slug,
     slug: p.slug,
@@ -29,7 +30,7 @@ function toSearchRecord(p: Product, origin: string) {
     marketingDescription: p.marketingDescription || null,
     features: p.features,
     listPriceUsd: Number.isFinite(numericPrice) ? numericPrice : null,
-    newListPriceUsd: p.newListPriceUsd ? Number(p.newListPriceUsd) || null : null,
+    newListPriceUsd: Number.isFinite(numericNewPrice) ? numericNewPrice : null,
     newListPriceEffectiveDate: p.newListPriceEffectiveDate || null,
     inletConnectionSize: p.inletConnectionSize || null,
     outletConnectionSize: p.outletConnectionSize || null,

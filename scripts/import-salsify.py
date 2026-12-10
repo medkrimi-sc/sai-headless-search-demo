@@ -123,6 +123,10 @@ def build_product(row_dict, used_slugs):
     trade_desc = clean_str(row_dict.get("Trade Item Description"))
     name = short_desc or trade_desc or part_number
 
+    primary_img = clean_str(row_dict.get("Image URL"))
+    if not primary_img and alt_images:
+        primary_img = alt_images.pop(0)
+
     return {
         "slug": slug,
         "partNumber": part_number,
@@ -142,8 +146,8 @@ def build_product(row_dict, used_slugs):
         "tradeItemDescription": trade_desc,
         "marketingDescription": clean_str(row_dict.get("Marketing Description")),
         "features": features,
-        "thumbnail": clean_str(row_dict.get("Image URL")),
-        "imageUrl": clean_str(row_dict.get("Image URL")),
+        "thumbnail": primary_img,
+        "imageUrl": primary_img,
         "altImages": alt_images,
         "videoUrl": clean_str(row_dict.get("Video URL")),
         "attachments": attachments,
@@ -179,7 +183,17 @@ def main():
         if MAX_PRODUCTS and len(products) >= MAX_PRODUCTS:
             break
 
-    products.sort(key=lambda p: (p["brand"], p["topCategory"], p["partNumber"]))
+    # Prioritize products with images and PDF attachments first, then sort deterministically
+    products.sort(
+        key=lambda p: (
+            0 if p["imageUrl"] else 1,
+            0 if p["attachments"] else 1,
+            -len(p["attachments"]),
+            p["brand"],
+            p["topCategory"],
+            p["partNumber"],
+        )
+    )
 
     out_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
     os.makedirs(out_dir, exist_ok=True)

@@ -1,11 +1,12 @@
-import { getBrands, getProducts, getTopCategories } from '@/lib/products';
+import { getProducts } from '@/lib/products';
 import CatalogBrowser, { type CatalogItemSummary } from './components/CatalogBrowser';
+import SitecoreSearchBar from './components/SitecoreSearchBar';
+import SiteHeader from './components/SiteHeader';
 
 export default function HomePage() {
   const products = getProducts();
-  const brands = getBrands();
-  const categories = getTopCategories();
 
+  // First-paint items only; filter options come from the SitecoreAI Search facets client-side.
   const initialItems: CatalogItemSummary[] = products.slice(0, 24).map((p) => ({
     slug: p.slug,
     partNumber: p.partNumber,
@@ -15,34 +16,58 @@ export default function HomePage() {
     category: p.category,
     modelNumber: p.modelNumber,
     listPriceUsd: p.listPriceUsd,
-    thumbnail: p.thumbnail,
+    thumbnail: p.imageUrl || p.thumbnail,
     attachmentCount: p.attachments.length,
   }));
 
   return (
     <main>
-      <header className="site-header">
-        <div>
-          <h1>Watts Data Exchange Catalog</h1>
-          <p className="subtitle">
-            {products.length.toLocaleString('en-US')} products across {brands.length} brands and {categories.length} categories
-          </p>
+      <SiteHeader />
+
+      {/* Hero banner with SitecoreAI search bar */}
+      <section className="hero-banner" aria-label="Hero banner and search">
+        <div className="hero-banner-content">
+          <div className="anon-pill" aria-hidden="true" />
+          <div className="anon-headline" aria-hidden="true" />
+          <div className="anon-subline" aria-hidden="true" />
+          <div className="hero-search-inner">
+            <SitecoreSearchBar />
+          </div>
         </div>
-        <div className="header-links">
-          <a href="/api/products" target="_blank" rel="noreferrer">
-            JSON API
-          </a>
-          <a href="/sitemap.xml" target="_blank" rel="noreferrer">
-            Sitemap
-          </a>
+      </section>
+
+      {/* Content block 1: two-column text + image (grey anonymised) */}
+      <section className="anon-split-banner" aria-hidden="true">
+        <div className="anon-split-text">
+          <div className="anon-pill" />
+          <div className="anon-bar anon-bar-lg" />
+          <div className="anon-bar anon-bar-full" />
+          <div className="anon-bar anon-bar-full" />
+          <div className="anon-bar anon-bar-sm" />
+          <div className="anon-cta" />
         </div>
-      </header>
-      <CatalogBrowser
-        initialItems={initialItems}
-        initialTotal={products.length}
-        brands={brands}
-        categories={categories}
-      />
+        <div className="anon-split-media" />
+      </section>
+
+      {/* Content block 2: three-column features / services (grey anonymised) */}
+      <section className="anon-section" aria-hidden="true">
+        <div className="anon-card-grid">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="anon-card">
+              <div className="anon-card-media" />
+              <div className="anon-bar anon-bar-lg" />
+              <div className="anon-bar anon-bar-full" />
+              <div className="anon-bar anon-bar-md" />
+              <div className="anon-cta" />
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Recommended content: dynamically titled & adapted to active SitecoreAI source */}
+      <section className="home-catalog-section" aria-label="Recommended content">
+        <CatalogBrowser initialItems={initialItems} initialTotal={products.length} />
+      </section>
     </main>
   );
 }

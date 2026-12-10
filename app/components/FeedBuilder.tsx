@@ -1,0 +1,340 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import { loadSearchSettings } from '@/lib/search-settings';
+import { CONTENT_TYPES, type ProspectContentType } from '@/lib/prospect-types';
+
+interface FeedPreviewItem {
+  url: string;
+  title: string;
+  type: string;
+  price: number | null;
+}
+
+interface FeedPreview {
+  count: number;
+  discoveredCount: number;
+  durationMs: number;
+  discovery: string;
+  items: FeedPreviewItem[];
+}
+
+interface SitemapPreview {
+  count: number;
+  sample: string[];
+}
+
+export default function FeedBuilder() {
+  const [origin, setOrigin] = useState('');
+  const [website, setWebsite] = useState('');
+  const [contentType, setContentType] = useState<ProspectContentType>('events');
+  const [pathFilter, setPathFilter] = useState('');
+  const [limit, setLimit] = useState(50);
+  const [loadingFeed, setLoadingFeed] = useState(false);
+  const [loadingXml, setLoadingXml] = useState(false);
+  const [feedPreview, setFeedPreview] = useState<FeedPreview | null>(null);
+  const [xmlPreview, setXmlPreview] = useState<SitemapPreview | null>(null);
+  const [status, setStatus] = useState('');
+
+  useEffect(() => {
+    setOrigin(window.location.origin);
+    const settings = loadSearchSettings();
+    const active = settings.sources.find((s) => s.id === settings.activeSourceId);
+    if (active?.websiteUrl) setWebsite(active.websiteUrl);
+  }, []);
+
+  const query = useMemo(() => {
+    const params = new URLSearchParams({
+      url: website.trim(),
+      type: contentType,
+      limit: String(limit),
+    });
+    if (pathFilter.trim()) params.set('path', pathFilter.trim());
+    return params.toString();
+  }, [website, contentType, limit, pathFilter]);
+
+  const hasWebsite = website.trim().length > 0;
+  const feedUrl = origin && hasWebsite ? `${origin}/api/feed/?${query}` : '';
+  const sitemapUrl = origin && hasWebsite ? `${origin}/api/sitemap/?${query}` : '';
+
+  async function copy(text: string, label: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setStatus(`${label} copied to clipboard.`);
+    } catch {
+      setStatus(`${label}: ${text}`);
+    }
+  }
+
+  async function previewFeed() {
+    if (!hasWebsite) {
+      setStatus('Enter a prospect website URL first.');
+      return;
+    }
+    setLoadingFeed(true);
+    setStatus('Crawling prospect site and reading metadata… this can take up to 40 seconds.');
+    setFeedPreview(null);
+    try {
+      const res = await fetch(`/api/feed/?${query}`);
+      const data = await res.json();
+      if (!res.ok) {
+        setStatus(data.error || 'Feed request failed.');
+        return;
+      }
+      setFeedPreview({
+        count: data.count,
+        discoveredCount: data.source?.discoveredCount ?? data.count,
+        durationMs: data.durationMs,
+        discovery: data.source?.discovery ?? 'unknown',
+        items: (data.items || []).slice(0, 8).map((i: FeedPreviewItem) => ({
+          url: i.url,
+          title: i.title,
+          type: i.type,
+          price: i.price,
+        })),
+      });
+      setStatus(
+        data.count > 0
+          ? `Feed generated: ${data.count} items (${data.source?.discoveredCount ?? data.count} discovered).`
+          : 'No matching content found. Try a different content type or path filter.'
+      );
+    } catch {
+      setStatus('Could not reach the feed endpoint (the crawl may have timed out). Try a lower max items.');
+    } finally {
+      setLoadingFeed(false);
+    }
+  }
+
+  async function previewSitemap() {
+    if (!hasWebsite) {
+      setStatus('Enter a prospect website URL first.');
+      return;
+    }
+    setLoadingXml(true);
+    setStatus('Discovering URLs for the XML sitemap…');
+    setXmlPreview(null);
+    try {
+      const res = await fetch(`/api/sitemap/?${query}`);
+      const text = await res.text();
+      if (!res.ok) {
+        let message = 'Sitemap request failed.';
+        try {
+          message = JSON.parse(text).error || message;
+        } catch {
+          // non-JSON error body
+        }
+        setStatus(message);
+        return;
+      }
+      const locs = Array.from(text.matchAll(/<loc>([^<]+)<\/loc>/g), (m) => m[1]);
+      setXmlPreview({ count: locs.length, sample: locs.slice(0, 8) });
+      setStatus(
+        locs.length > 0
+          ? `Sitemap generated: ${locs.length} URLs (source: ${res.headers.get('X-Discovery-Source') || 'unknown'}).`
+          : 'No matching URLs found. Try a different content type or path filter.'
+      );
+    } catch {
+      setStatus('Could not reach the sitemap endpoint (the crawl may have timed out).');
+    } finally {
+      setLoadingXml(false);
+    }
+  }
+
+  return (
+    <div className="settings-page feed-builder">
+      <div className="settings-eyebrow">FEEDS &amp; SITEMAPS</div>
+      <h2 className="settings-title">Prospect feed &amp; sitemap</h2>
+      <p className="settings-subtitle">
+        Enter any brand&apos;s website. The generator discovers its products, events, blog or news pages and produces a
+        JSON feed and an XML sitemap you can point a SitecoreAI Content Source at.
+      </p>
+
+      <hr className="settings-divider" />
+
+      <div className="settings-form">
+        <div className="settings-field">
+          <label htmlFor="feed-website">Prospect website</label>
+          <input
+            id="feed-website"
+            type="text"
+            value={website}
+            onChange={(e) => setWebsite(e.target.value)}
+            placeholder="https://www.example.com"
+            className="settings-input settings-input-mono"
+          />
+        </div>
+
+        <div className="settings-row">
+          <div className="settings-field">
+            <label htmlFor="feed-type">Content type</label>
+            <select
+              id="feed-type"
+              value={contentType}
+              onChange={(e) => setContentType(e.target.value as ProspectContentType)}
+              className="settings-input"
+            >
+              {CONTENT_TYPES.map((t) => (
+                <option key={t.value} value={t.value}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="settings-field">
+            <label htmlFor="feed-path">Path filter (optional)</label>
+            <input
+              id="feed-path"
+              type="text"
+              value={pathFilter}
+              onChange={(e) => setPathFilter(e.target.value)}
+              placeholder="e.g. /us/en/events"
+              className="settings-input settings-input-mono"
+            />
+          </div>
+        </div>
+
+        <div className="settings-row">
+          <div className="settings-field">
+            <label htmlFor="feed-limit">Max items</label>
+            <input
+              id="feed-limit"
+              type="number"
+              min={1}
+              max={100}
+              value={limit}
+              onChange={(e) => setLimit(Math.max(1, Math.min(100, parseInt(e.target.value, 10) || 1)))}
+              className="settings-input"
+            />
+          </div>
+          <div className="settings-field">
+            <span className="settings-note">
+              Feed enriches up to 100 items. Sitemap lists up to 500 URLs, so it can be used with a larger limit.
+            </span>
+          </div>
+        </div>
+
+        <div className="feed-endpoint">
+          <div className="feed-endpoint-head">
+            <strong>JSON feed</strong>
+            <span className="settings-note">Title, URL, description, image, dates, brand, SKU, price, event location</span>
+          </div>
+          <div className="brand-grab-url-row">
+            <input
+              readOnly
+              value={feedUrl}
+              placeholder="Enter a prospect website to generate the feed URL"
+              aria-label="JSON feed URL"
+              className="settings-input settings-input-mono"
+              style={{ flex: 1 }}
+            />
+            <button type="button" className="btn-outline" disabled={!feedUrl} onClick={() => copy(feedUrl, 'JSON feed URL')}>
+              Copy
+            </button>
+            <button type="button" className="btn-outline" disabled={loadingFeed || !hasWebsite} onClick={previewFeed}>
+              {loadingFeed ? 'Crawling...' : 'Preview'}
+            </button>
+          </div>
+        </div>
+
+        <div className="feed-endpoint">
+          <div className="feed-endpoint-head">
+            <strong>XML sitemap</strong>
+            <span className="settings-note">Standard sitemaps.org 0.9 with lastmod when the site provides it</span>
+          </div>
+          <div className="brand-grab-url-row">
+            <input
+              readOnly
+              value={sitemapUrl}
+              placeholder="Enter a prospect website to generate the sitemap URL"
+              aria-label="XML sitemap URL"
+              className="settings-input settings-input-mono"
+              style={{ flex: 1 }}
+            />
+            <button
+              type="button"
+              className="btn-outline"
+              disabled={!sitemapUrl}
+              onClick={() => copy(sitemapUrl, 'XML sitemap URL')}
+            >
+              Copy
+            </button>
+            <button type="button" className="btn-outline" disabled={loadingXml || !hasWebsite} onClick={previewSitemap}>
+              {loadingXml ? 'Discovering...' : 'Preview'}
+            </button>
+          </div>
+        </div>
+
+        {status && (
+          <p className="settings-status" role="status">
+            {status}
+          </p>
+        )}
+
+        {feedPreview && (
+          <div className="feed-preview">
+            <p className="settings-note">
+              {feedPreview.count} items · {feedPreview.discoveredCount} discovered · via {feedPreview.discovery} ·{' '}
+              {(feedPreview.durationMs / 1000).toFixed(1)}s
+            </p>
+            <ul className="feed-preview-list">
+              {feedPreview.items.map((item) => (
+                <li key={item.url}>
+                  <strong>{item.title}</strong>{' '}
+                  <span className="badge badge-cat">{item.type}</span>
+                  {item.price != null && <span className="feed-preview-price"> ${item.price.toFixed(2)}</span>}
+                  <div>
+                    <a href={item.url} target="_blank" rel="noreferrer">
+                      {item.url}
+                    </a>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {xmlPreview && (
+          <div className="feed-preview">
+            <p className="settings-note">{xmlPreview.count} URLs in sitemap (first {xmlPreview.sample.length} shown)</p>
+            <ul className="feed-preview-list">
+              {xmlPreview.sample.map((loc) => (
+                <li key={loc}>
+                  <a href={loc} target="_blank" rel="noreferrer">
+                    {loc}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <div className="feed-endpoint">
+          <div className="feed-endpoint-head">
+            <strong>Local sample catalog endpoints</strong>
+            <span className="settings-note">Moved here from the header</span>
+          </div>
+          <ul className="feed-preview-list">
+            <li>
+              <a href="/api/products/" target="_blank" rel="noreferrer">
+                JSON API
+              </a>{' '}
+              <span className="settings-note">All products as JSON</span>
+            </li>
+            <li>
+              <a href="/sitemap.xml" target="_blank" rel="noreferrer">
+                Sitemap (all)
+              </a>{' '}
+              <span className="settings-note">Every product URL</span>
+            </li>
+            <li>
+              <a href="/sitemap-sample.xml" target="_blank" rel="noreferrer">
+                Sitemap (sample 250)
+              </a>{' '}
+              <span className="settings-note">Stratified across brands and categories</span>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  );
+}

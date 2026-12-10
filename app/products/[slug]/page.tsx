@@ -16,7 +16,7 @@ export async function generateMetadata({ params }: Props) {
   const description =
     product.marketingDescription || product.tradeItemDescription || `${product.brand} ${product.name} (${product.partNumber})`;
   return {
-    title: `${product.name} | ${product.brand} — Watts Shop`,
+    title: `${product.name} | ${product.brand}`,
     description,
     openGraph: {
       title: `${product.name} | ${product.brand}`,
@@ -32,11 +32,114 @@ export default async function ProductPage({ params }: Props) {
   const product = getProductBySlug(slug);
   if (!product) notFound();
 
+  const baseUrl = getBaseUrl();
+  const canonicalUrl = `${baseUrl}/products/${product.slug}/`;
   const allImages = [product.imageUrl, ...product.altImages].filter(Boolean);
-  const attributeEntries = Object.entries(getAllAttributes(product));
+  const allAttributes = getAllAttributes(product);
+  const attributeEntries = Object.entries(allAttributes);
+
+  const numericPrice = product.listPriceUsd ? Number(product.listPriceUsd) : null;
+  const numericNewPrice = product.newListPriceUsd ? Number(product.newListPriceUsd) : null;
+  const description =
+    product.marketingDescription || product.tradeItemDescription || product.shortDescription || product.name;
+
+  const additionalProperty = [
+    ...attributeEntries.map(([name, value]) => ({
+      '@type': 'PropertyValue',
+      name,
+      value,
+    })),
+    ...product.features.map((feat, idx) => ({
+      '@type': 'PropertyValue',
+      name: `Feature ${idx + 1}`,
+      value: feat,
+    })),
+  ];
+
+  const subjectOf: Record<string, unknown>[] = product.attachments.map((att) => ({
+    '@type': 'DigitalDocument',
+    name: att.label,
+    additionalType: att.type,
+    encodingFormat: 'application/pdf',
+    url: att.url,
+  }));
+  if (product.videoUrl) {
+    subjectOf.push({
+      '@type': 'VideoObject',
+      name: `${product.name} Video`,
+      contentUrl: product.videoUrl,
+      url: product.videoUrl,
+    });
+  }
+
+  const jsonLd: Record<string, unknown> = {
+    '@context': 'https://schema.org',
+    '@type': 'Product',
+    '@id': canonicalUrl,
+    url: canonicalUrl,
+    name: product.name,
+    sku: product.partNumber,
+    brand: {
+      '@type': 'Brand',
+      name: product.brand,
+    },
+    category: product.category,
+    description,
+    ...(product.modelNumber ? { mpn: product.modelNumber, model: product.modelNumber } : {}),
+    ...(product.upc ? { gtin: product.upc, gtin12: product.upc } : {}),
+    ...(allAttributes['Each Package GTIN'] ? { gtin14: allAttributes['Each Package GTIN'] } : {}),
+    ...(allImages.length > 0 ? { image: allImages } : {}),
+    ...(product.eachPackageWeight
+      ? {
+          weight: {
+            '@type': 'QuantitativeValue',
+            value: product.eachPackageWeight,
+          },
+        }
+      : {}),
+    ...(product.countryOfOrigin
+      ? {
+          countryOfOrigin: {
+            '@type': 'Country',
+            name: product.countryOfOrigin,
+          },
+        }
+      : {}),
+    ...(Number.isFinite(numericPrice)
+      ? {
+          offers: {
+            '@type': 'Offer',
+            url: canonicalUrl,
+            priceCurrency: 'USD',
+            price: numericPrice,
+            availability: 'https://schema.org/InStock',
+            ...(Number.isFinite(numericNewPrice)
+              ? {
+                  priceSpecification: {
+                    '@type': 'UnitPriceSpecification',
+                    priceCurrency: 'USD',
+                    price: numericNewPrice,
+                    ...(product.newListPriceEffectiveDate
+                      ? { validFrom: product.newListPriceEffectiveDate }
+                      : {}),
+                  },
+                }
+              : {}),
+          },
+        }
+      : {}),
+    ...(subjectOf.length > 0 ? { subjectOf } : {}),
+    additionalProperty,
+  };
 
   return (
     <main>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c'),
+        }}
+      />
       <nav className="breadcrumb" aria-label="Breadcrumb">
         <Link href="/">← Catalog</Link>
         {product.categoryPath.map((seg, i) => (
@@ -145,9 +248,9 @@ export default async function ProductPage({ params }: Props) {
           </div>
         </div>
 
-        {product.attachments.length > 0 && (
-          <section className="pdp-section pdp-box">
-            <h2>Documents & File Attachments</h2>
+        <section className="pdp-section pdp-box">
+          <h2>Documents & File Attachments</h2>
+          {product.attachments.length > 0 ? (
             <ul className="attachment-list">
               {product.attachments.map((att, i) => (
                 <li key={i} className="attachment-item">
@@ -158,8 +261,12 @@ export default async function ProductPage({ params }: Props) {
                 </li>
               ))}
             </ul>
-          </section>
-        )}
+          ) : (
+            <p className="results-meta" style={{ margin: 0 }}>
+              No specification sheets or installation instructions are attached to this product in the catalog.
+            </p>
+          )}
+        </section>
 
         <section className="pdp-section pdp-box">
           <h2>All Product Attributes</h2>
