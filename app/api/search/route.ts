@@ -127,33 +127,45 @@ async function executeSearch(payload: SearchPayload, headerOverrides: SitecoreSe
         return hay.includes(keyphraseLower);
       });
 
-    // Half-word / prefix & "Did you mean" fallback via service.suggest() when search returns 0 real matches
+    // Half-word / prefix, typo & "Did you mean" fallback via service.suggest() when search returns 0 real matches
     if (keyphrase && (results.length === 0 || (results.length <= 5 && !hasRealMatch))) {
       try {
-        const suggestRes = await service.suggest(
-          {
-            searchIndexId: config.searchIndexId,
-            keyphrase,
-            ...(config.locale ? { locale: config.locale } : {}),
-          },
-          { signal: controller.signal }
-        );
-        const rawSuggestions = Array.isArray(suggestRes?.querySuggestions)
-          ? suggestRes.querySuggestions
-          : [];
-        const candidates: string[] = Array.from(
-          new Set(
-            rawSuggestions
-              .map((item) =>
-                typeof item?.queryPlusText === 'string' && item.queryPlusText.trim()
-                  ? item.queryPlusText.trim()
-                  : typeof item?.text === 'string' && item.text.trim()
-                    ? item.text.trim()
-                    : ''
-              )
-              .filter((s: string) => s && s.toLowerCase() !== keyphrase.toLowerCase())
-          )
-        );
+        const probeQueries: string[] = [keyphrase];
+        // Progressive prefix trimming for typos like "edasst" -> "edass" -> "edas"
+        for (let trim = 1; trim <= 3; trim++) {
+          if (keyphrase.length - trim >= 3) {
+            probeQueries.push(keyphrase.slice(0, keyphrase.length - trim));
+          }
+        }
+
+        let candidates: string[] = [];
+        for (const probe of probeQueries) {
+          const suggestRes = await service.suggest(
+            {
+              searchIndexId: config.searchIndexId,
+              keyphrase: probe,
+              ...(config.locale ? { locale: config.locale } : {}),
+            },
+            { signal: controller.signal }
+          );
+          const rawSuggestions = Array.isArray(suggestRes?.querySuggestions)
+            ? suggestRes.querySuggestions
+            : [];
+          candidates = Array.from(
+            new Set(
+              rawSuggestions
+                .map((item) =>
+                  typeof item?.queryPlusText === 'string' && item.queryPlusText.trim()
+                    ? item.queryPlusText.trim()
+                    : typeof item?.text === 'string' && item.text.trim()
+                      ? item.text.trim()
+                      : ''
+                )
+                .filter((s: string) => s && s.toLowerCase() !== keyphrase.toLowerCase())
+            )
+          );
+          if (candidates.length > 0) break;
+        }
         didYouMean = candidates.slice(0, 5);
 
         if (didYouMean.length > 0) {
