@@ -295,14 +295,14 @@ export default function SearchSettingsForm() {
     setStatusMessage('Downloaded sitecoreai-search-settings.json.');
   }
 
-  function handleImportJson() {
-    const raw = importJsonText.trim();
-    if (!raw) {
-      setStatusMessage('Paste settings JSON first.');
+  function importJsonString(raw: string) {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      setStatusMessage('Paste settings JSON or upload a .json file first.');
       return;
     }
     try {
-      const parsed = JSON.parse(raw);
+      const parsed = JSON.parse(trimmed);
       let incomingSources: SavedSearchSource[] = [];
       let nextShowDebug = showDebug;
       let nextActiveId: string | null = null;
@@ -358,7 +358,25 @@ export default function SearchSettingsForm() {
         `Imported ${valid.length} source${valid.length > 1 ? 's' : ''} from JSON.`
       );
     } catch {
-      setStatusMessage('Invalid JSON format. Please check your pasted text.');
+      setStatusMessage('Invalid JSON format. Please check your pasted text or file.');
+    }
+  }
+
+  function handleImportJson() {
+    importJsonString(importJsonText);
+  }
+
+  async function handleImportJsonFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      setImportJsonText(text);
+      importJsonString(text);
+    } catch {
+      setStatusMessage('Could not read the selected file.');
+    } finally {
+      e.target.value = '';
     }
   }
 
@@ -662,10 +680,19 @@ export default function SearchSettingsForm() {
           className="settings-input settings-input-mono"
           style={{ width: '100%', resize: 'vertical' }}
         />
-        <div>
+        <div className="settings-actions">
           <button type="button" onClick={handleImportJson} className="btn-outline">
             Import JSON
           </button>
+          <label className="btn-outline" style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}>
+            Upload .json file
+            <input
+              type="file"
+              accept=".json,application/json"
+              onChange={handleImportJsonFile}
+              style={{ display: 'none' }}
+            />
+          </label>
         </div>
       </section>
     </div>
