@@ -111,7 +111,61 @@ async function executeSearch(payload: SearchPayload, headerOverrides: SitecoreSe
 
     clearTimeout(timeoutId);
 
-    const results = (response.results || []).map(normalizeSearchDocument);
+    let results = (response.results || []).map(normalizeSearchDocument);
+    let total = response.total ?? results.length;
+    let facets = response.facets || [];
+    let didYouMean: string[] = [];
+    let autoCorrectedQuery: string | null = null;
+
+    // Half-word / prefix & "Did you mean" fallback via service.suggest() when search returns 0 results
+    if (keyphrase && results.length === 0) {
+      try {
+        const suggestRes = await service.suggest(
+          {
+            searchIndexId: config.searchIndexId,
+            keyphrase,
+            ...(config.locale ? { locale: config.locale } : {}),
+          },
+          { signal: controller.signal }
+        );
+        const rawSuggestions = Array.isArray((suggestRes as any)?.results)
+          ? (suggestRes as any).results
+          : [];
+        const candidates: string[] = Array.from(
+          new Set(
+            rawSuggestions
+              .map((item: any) =>
+                typeof item?.queryPlusText === 'string' && item.queryPlusText.trim()
+                  ? item.queryPlusText.trim()
+                  : typeof item?.text === 'string' && item.text.trim()
+                    ? item.text.trim()
+                    : ''
+              )
+              .filter((s: string) => s && s.toLowerCase() !== keyphrase.toLowerCase())
+          )
+        );
+        didYouMean = candidates.slice(0, 5);
+
+        if (didYouMean.length > 0) {
+          const topSuggestion = didYouMean[0];
+          const retryParams = { ...requestParams, keyphrase: topSuggestion };
+          try {
+            const retryRes = await service.search(retryParams, { signal: controller.signal });
+            const retryDocs = (retryRes.results || []).map(normalizeSearchDocument);
+            if (retryDocs.length > 0) {
+              results = retryDocs;
+              total = retryRes.total ?? retryDocs.length;
+              facets = retryRes.facets || facets;
+              autoCorrectedQuery = topSuggestion;
+            }
+          } catch {
+            // Keep 0 results + didYouMean suggestions if retry fails
+          }
+        }
+      } catch {
+        // Ignore suggest errors on fallback
+      }
+    }
 
     if (sortFallback && payload.sort) {
       const sortSpec = Array.isArray(payload.sort) ? payload.sort[0] : payload.sort;
@@ -134,16 +188,19 @@ async function executeSearch(payload: SearchPayload, headerOverrides: SitecoreSe
     return NextResponse.json({
       configured: true,
       latencyMs: Date.now() - startedAt,
-      total: response.total ?? results.length,
+      total,
       limit,
       offset,
       results,
-      facets: response.facets || [],
+      facets,
+      didYouMean,
+      autoCorrectedQuery,
       debug: {
         searchIndexId: config.searchIndexId,
         locale: config.locale || null,
         requestParams,
         ...(sortFallback ? { sortFallback: true, sortError } : {}),
+        ...(autoCorrectedQuery ? { autoCorrectedQuery, didYouMean } : {}),
       },
     });
   } catch (error) {

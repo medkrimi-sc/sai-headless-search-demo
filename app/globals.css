@@ -305,6 +305,39 @@ img {
   border-color: var(--brand-color, #0057b8);
   color: #111;
 }
+.did-you-mean-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.65rem 0.9rem;
+  margin-bottom: 1rem;
+  border-radius: 6px;
+  background: #f5f7fa;
+  border: 1px solid #e2e6ed;
+  font-size: 0.88rem;
+  color: #333;
+}
+.did-you-mean-list {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+.did-you-mean-btn {
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid #cfd6e0;
+  background: #fff;
+  color: var(--brand-color, #0057b8);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.did-you-mean-btn:hover {
+  border-color: var(--brand-color, #0057b8);
+  background: #f0f4ff;
+}
 .product-docs-note {
   font-size: 0.78rem;
   color: #0057b8;

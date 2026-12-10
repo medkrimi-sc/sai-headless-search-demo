@@ -24,6 +24,8 @@ interface SearchApiResponse {
   offset: number;
   results: NormalizedSearchResult[];
   facets: FacetResult[];
+  didYouMean?: string[];
+  autoCorrectedQuery?: string | null;
   debug?: Record<string, unknown>;
 }
 
@@ -199,6 +201,8 @@ export default function SearchExperience() {
   const [total, setTotal] = useState(0);
   const [results, setResults] = useState<NormalizedSearchResult[]>([]);
   const [facets, setFacets] = useState<FacetResult[]>([]);
+  const [didYouMean, setDidYouMean] = useState<string[]>([]);
+  const [autoCorrectedQuery, setAutoCorrectedQuery] = useState<string | null>(null);
   const [showDebug, setShowDebug] = useState(false);
   const [activeSourceName, setActiveSourceName] = useState('');
   const [debugPayload, setDebugPayload] = useState<{
@@ -280,6 +284,8 @@ export default function SearchExperience() {
         setTotal(data.total || 0);
         setResults(Array.isArray(data.results) ? data.results : []);
         setFacets(Array.isArray(data.facets) ? data.facets : []);
+        setDidYouMean(Array.isArray(data.didYouMean) ? data.didYouMean : []);
+        setAutoCorrectedQuery(data.autoCorrectedQuery || null);
         setDebugPayload({
           latencyMs: data.latencyMs,
           debug: data.debug,
@@ -519,16 +525,44 @@ export default function SearchExperience() {
             </div>
           )}
 
+          {(autoCorrectedQuery || didYouMean.length > 0) && !loading && (
+            <div className="did-you-mean-banner" role="status">
+              {autoCorrectedQuery && (
+                <span>
+                  Showing results for <strong>&ldquo;{autoCorrectedQuery}&rdquo;</strong> instead of{' '}
+                  &ldquo;{keyphrase}&rdquo;.
+                </span>
+              )}
+              {didYouMean.filter((s) => s !== autoCorrectedQuery).length > 0 && (
+                <span className="did-you-mean-list">
+                  <span>Did you mean:</span>
+                  {didYouMean
+                    .filter((s) => s !== autoCorrectedQuery)
+                    .map((term) => (
+                      <button
+                        key={term}
+                        type="button"
+                        className="did-you-mean-btn"
+                        onClick={() => handleNewSearch(term)}
+                      >
+                        {term}
+                      </button>
+                    ))}
+                </span>
+              )}
+            </div>
+          )}
+
           {!loading && configured && results.length === 0 && !error ? (
             <div className="pdp-box">
               <p style={{ margin: 0 }}>
-                No products matched your search. Try a different keyword or clear active filters.
+                No results matched your search. Try a different keyword or clear active filters.
               </p>
             </div>
           ) : (
             <ul className="product-grid">
               {results.map((item) => (
-                <ContentCard key={item.id} item={item} highlightQuery={keyphrase} />
+                <ContentCard key={item.id} item={item} highlightQuery={autoCorrectedQuery || keyphrase} />
               ))}
             </ul>
           )}
