@@ -49,6 +49,11 @@ export default function HomePage() {
         <div className="anon-split-media" />
       </section>
 
+      {/* Recommended content: dynamically titled & adapted to active SitecoreAI source */}
+      <section className="home-catalog-section" aria-label="Recommended content">
+        <CatalogBrowser initialItems={initialItems} initialTotal={products.length} />
+      </section>
+
       {/* Content block 2: three-column features / services (grey anonymised) */}
       <section className="anon-section" aria-hidden="true">
         <div className="anon-card-grid">
@@ -64,10 +69,28 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Recommended content: dynamically titled & adapted to active SitecoreAI source */}
-      <section className="home-catalog-section" aria-label="Recommended content">
-        <CatalogBrowser initialItems={initialItems} initialTotal={products.length} />
-      </section>
+      {/* Fictitious brand-colored footer */}
+      <footer className="brand-footer" aria-hidden="true">
+        <div className="brand-footer-grid">
+          <div className="brand-footer-col">
+            <div className="footer-bar footer-bar-title" />
+            <div className="footer-bar footer-bar-full" />
+            <div className="footer-bar footer-bar-md" />
+          </div>
+          {[0, 1, 2].map((col) => (
+            <div key={col} className="brand-footer-col">
+              <div className="footer-bar footer-bar-sm" />
+              <div className="footer-bar footer-bar-md" />
+              <div className="footer-bar footer-bar-md" />
+              <div className="footer-bar footer-bar-sm" />
+            </div>
+          ))}
+        </div>
+        <div className="brand-footer-bottom">
+          <div className="footer-bar footer-bar-sm" />
+          <div className="footer-bar footer-bar-xs" />
+        </div>
+      </footer>
     </main>
   );
 }

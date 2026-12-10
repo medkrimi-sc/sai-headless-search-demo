@@ -1375,3 +1375,57 @@ img {
 .anon-bar-sm {
   width: 32%;
 }
+
+/* Fictitious Brand-Colored Footer */
+.brand-footer {
+  margin-top: 2.5rem;
+  border-radius: 12px;
+  padding: 2.25rem 2rem 1.5rem;
+  background: var(--brand-color, #0057b8);
+  color: #fff;
+}
+.brand-footer-grid {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 1fr 1fr;
+  gap: 1.75rem;
+  padding-bottom: 1.75rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.22);
+}
+@media (max-width: 720px) {
+  .brand-footer-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.brand-footer-col {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.brand-footer-bottom {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 1.15rem;
+}
+.footer-bar {
+  height: 11px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.32);
+}
+.footer-bar-title {
+  width: 60%;
+  height: 18px;
+  background: rgba(255, 255, 255, 0.55);
+}
+.footer-bar-full {
+  width: 92%;
+}
+.footer-bar-md {
+  width: 68%;
+}
+.footer-bar-sm {
+  width: 44%;
+}
+.footer-bar-xs {
+  width: 24%;
+}
