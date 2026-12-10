@@ -285,19 +285,19 @@ img {
   -webkit-line-clamp: 3;
 }
 
-/* Keyword & Facet Highlights */
+/* Keyword & Facet Highlights (complementary contrast color computed from --brand-color) */
 .brand-highlight {
-  background: color-mix(in srgb, var(--brand-color, #0057b8) 18%, transparent);
-  color: var(--brand-color, #0057b8);
+  background: var(--highlight-bg, #fff0b3);
+  color: var(--highlight-fg, #6b4500);
   font-weight: 700;
-  padding: 0 0.15em;
+  padding: 0 0.18em;
   border-radius: 3px;
 }
 .facet-highlight {
-  background: color-mix(in srgb, var(--brand-color, #0057b8) 22%, transparent);
-  color: #111;
+  background: var(--highlight-bg, #fff0b3);
+  color: var(--highlight-fg, #6b4500);
   font-weight: 700;
-  padding: 0 0.12em;
+  padding: 0 0.14em;
   border-radius: 2px;
 }
 .keyword-chip {
