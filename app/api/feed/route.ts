@@ -3,7 +3,7 @@ import { buildProspectFeed, parseProspectQuery, type ProspectQuery } from '@/lib
 
 export const maxDuration = 60;
 
-const MAX_FEED_ITEMS = 100;
+const MAX_FEED_ITEMS = 1000;
 const TIME_BUDGET_MS = 40_000;
 
 /**

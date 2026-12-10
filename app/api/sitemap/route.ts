@@ -8,7 +8,7 @@ import {
 
 export const maxDuration = 60;
 
-const MAX_SITEMAP_URLS = 500;
+const MAX_SITEMAP_URLS = 1000;
 const TIME_BUDGET_MS = 40_000;
 
 /**

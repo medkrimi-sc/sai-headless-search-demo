@@ -141,10 +141,15 @@ export default function FeedBuilder() {
   }
 
   return (
-    <div className="settings-page feed-builder">
-      <div className="settings-eyebrow">FEEDS &amp; SITEMAPS</div>
-      <h2 className="settings-title">Prospect feed &amp; sitemap</h2>
-      <p className="settings-subtitle">
+    <details className="settings-page feed-builder">
+      <summary style={{ cursor: 'pointer', listStyle: 'none' }}>
+        <div className="settings-eyebrow">FEEDS &amp; SITEMAPS</div>
+        <h2 className="settings-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span>Prospect feed &amp; sitemap</span>
+          <span className="settings-note" style={{ fontWeight: 500 }}>Click to expand ▾</span>
+        </h2>
+      </summary>
+      <p className="settings-subtitle" style={{ marginTop: '0.5rem' }}>
         Enter any brand&apos;s website. The generator discovers its products, events, blog or news pages and produces a
         JSON feed and an XML sitemap you can point a SitecoreAI Content Source at.
       </p>
@@ -200,15 +205,15 @@ export default function FeedBuilder() {
               id="feed-limit"
               type="number"
               min={1}
-              max={100}
+              max={1000}
               value={limit}
-              onChange={(e) => setLimit(Math.max(1, Math.min(100, parseInt(e.target.value, 10) || 1)))}
+              onChange={(e) => setLimit(Math.max(1, Math.min(1000, parseInt(e.target.value, 10) || 1)))}
               className="settings-input"
             />
           </div>
           <div className="settings-field">
             <span className="settings-note">
-              Feed enriches up to 100 items. Sitemap lists up to 500 URLs, so it can be used with a larger limit.
+              Both JSON feed and XML sitemap support up to 1,000 items/URLs.
             </span>
           </div>
         </div>
@@ -335,6 +340,6 @@ export default function FeedBuilder() {
           </ul>
         </div>
       </div>
-    </div>
+    </details>
   );
 }
