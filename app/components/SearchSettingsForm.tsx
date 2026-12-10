@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
+  DEFAULT_SETTINGS,
   loadSearchSettings,
   resetSearchSettings,
   saveSearchSettings,
@@ -382,17 +383,31 @@ export default function SearchSettingsForm() {
 
   function handleReset() {
     resetSearchSettings();
-    setSettings({ sources: [], activeSourceId: null, showDebug: false });
-    setEditingId(null);
-    setName('');
-    setContextId('');
-    setSearchIndexId('');
-    setLocale('');
-    setWebsiteUrl('');
-    setLogoUrl('');
-    setBrandColor('#0057b8');
-    setShowDebug(false);
-    setStatusMessage('Reset to default environment settings.');
+    const defaults = loadSearchSettings();
+    setSettings(defaults);
+    const active =
+      defaults.sources.find((s) => s.id === defaults.activeSourceId) || defaults.sources[0] || null;
+    if (active) {
+      setEditingId(active.id);
+      setName(active.name);
+      setContextId(active.contextId);
+      setSearchIndexId(active.searchIndexId);
+      setLocale(active.locale || '');
+      setWebsiteUrl(active.websiteUrl || '');
+      setLogoUrl(active.logoUrl || '');
+      setBrandColor(active.brandColor || '#0057b8');
+    } else {
+      setEditingId(null);
+      setName('');
+      setContextId('');
+      setSearchIndexId('');
+      setLocale('');
+      setWebsiteUrl('');
+      setLogoUrl('');
+      setBrandColor('#0057b8');
+    }
+    setShowDebug(defaults.showDebug);
+    setStatusMessage('Reset to default demo sources (Watts Water & Bright Horizons).');
   }
 
   return (
@@ -656,45 +671,47 @@ export default function SearchSettingsForm() {
 
       <hr className="settings-divider" />
 
-      <section className="feed-endpoint" aria-label="Export or import settings JSON">
-        <div className="feed-endpoint-head">
-          <strong>Export / Import JSON</strong>
-          <span className="settings-note">
-            Copy or download all saved sources as JSON to paste into another browser or environment
-          </span>
+      <details className="debug-panel" style={{ marginTop: '1.25rem' }}>
+        <summary>Export / Import JSON</summary>
+        <div className="feed-endpoint" style={{ marginTop: '0.75rem' }}>
+          <div className="feed-endpoint-head">
+            <span className="settings-note">
+              Copy or download all saved sources as JSON, or paste / upload a .json file to import
+            </span>
+          </div>
+          <div className="settings-actions">
+            <button type="button" onClick={handleCopyJson} className="btn-outline">
+              Copy JSON
+            </button>
+            <button type="button" onClick={handleDownloadJson} className="btn-outline">
+              Download .json
+            </button>
+          </div>
+          <textarea
+            value={importJsonText}
+            onChange={(e) => setImportJsonText(e.target.value)}
+            placeholder='Paste exported settings JSON here and click "Import JSON"...'
+            rows={5}
+            aria-label="Settings JSON"
+            className="settings-input settings-input-mono"
+            style={{ width: '100%', resize: 'vertical' }}
+          />
+          <div className="settings-actions">
+            <button type="button" onClick={handleImportJson} className="btn-outline">
+              Import JSON
+            </button>
+            <label className="btn-outline" style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}>
+              Upload .json file
+              <input
+                type="file"
+                accept=".json,application/json"
+                onChange={handleImportJsonFile}
+                style={{ display: 'none' }}
+              />
+            </label>
+          </div>
         </div>
-        <div className="settings-actions">
-          <button type="button" onClick={handleCopyJson} className="btn-outline">
-            Copy JSON
-          </button>
-          <button type="button" onClick={handleDownloadJson} className="btn-outline">
-            Download .json
-          </button>
-        </div>
-        <textarea
-          value={importJsonText}
-          onChange={(e) => setImportJsonText(e.target.value)}
-          placeholder='Paste exported settings JSON here and click "Import JSON"...'
-          rows={5}
-          aria-label="Settings JSON"
-          className="settings-input settings-input-mono"
-          style={{ width: '100%', resize: 'vertical' }}
-        />
-        <div className="settings-actions">
-          <button type="button" onClick={handleImportJson} className="btn-outline">
-            Import JSON
-          </button>
-          <label className="btn-outline" style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}>
-            Upload .json file
-            <input
-              type="file"
-              accept=".json,application/json"
-              onChange={handleImportJsonFile}
-              style={{ display: 'none' }}
-            />
-          </label>
-        </div>
-      </section>
+      </details>
     </div>
   );
 }

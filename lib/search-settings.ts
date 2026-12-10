@@ -17,10 +17,31 @@ export interface BrowserSearchSettings {
 
 const STORAGE_KEY = 'watts_sitecore_search_settings_v1';
 
-const DEFAULT_SETTINGS: BrowserSearchSettings = {
-  sources: [],
-  activeSourceId: null,
-  showDebug: false,
+export const DEFAULT_SETTINGS: BrowserSearchSettings = {
+  sources: [
+    {
+      id: 'src_mxhr67m1_y1iyi',
+      name: 'Watts Water',
+      contextId: 'REDACTED_CONTEXT_ID',
+      searchIndexId: 'REDACTED_SEARCH_INDEX_ID',
+      websiteUrl: 'https://watts.com/',
+      logoUrl:
+        'https://www.watts.ca/dfsmedia/0533dbba17714b1ab581ab07a4cbb521/658646-50061/639305400830000000',
+      brandColor: '#0057b8',
+    },
+    {
+      id: 'src_mxhrkkum_ggxyo',
+      name: 'Bright Horizons',
+      contextId: 'REDACTED_CONTEXT_ID',
+      searchIndexId: 'REDACTED_SEARCH_INDEX_ID',
+      websiteUrl: 'https://www.brighthorizons.com/',
+      logoUrl:
+        'https://www.brighthorizons.com/-/media/images/placeholder/logos/logo-pinned-nav.png',
+      brandColor: '#ffc40d',
+    },
+  ],
+  activeSourceId: 'src_mxhrkkum_ggxyo',
+  showDebug: true,
 };
 
 export function loadSearchSettings(): BrowserSearchSettings {
