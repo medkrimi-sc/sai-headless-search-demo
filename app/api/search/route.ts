@@ -128,13 +128,13 @@ async function executeSearch(payload: SearchPayload, headerOverrides: SitecoreSe
           },
           { signal: controller.signal }
         );
-        const rawSuggestions = Array.isArray((suggestRes as any)?.results)
-          ? (suggestRes as any).results
+        const rawSuggestions = Array.isArray(suggestRes?.querySuggestions)
+          ? suggestRes.querySuggestions
           : [];
         const candidates: string[] = Array.from(
           new Set(
             rawSuggestions
-              .map((item: any) =>
+              .map((item) =>
                 typeof item?.queryPlusText === 'string' && item.queryPlusText.trim()
                   ? item.queryPlusText.trim()
                   : typeof item?.text === 'string' && item.text.trim()
