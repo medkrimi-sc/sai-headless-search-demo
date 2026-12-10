@@ -1139,8 +1139,10 @@ img {
 
 /* Brand Appearance Section & Dynamic Header Logo */
 .brand-header-logo {
-  max-height: 40px;
-  max-width: 140px;
+  display: block;
+  height: 36px;
+  width: auto;
+  max-width: 180px;
   object-fit: contain;
 }
 .brand-grab-box {
