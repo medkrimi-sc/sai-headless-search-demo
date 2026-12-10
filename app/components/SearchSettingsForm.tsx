@@ -34,6 +34,7 @@ export default function SearchSettingsForm() {
   const [grabbingBrand, setGrabbingBrand] = useState(false);
   const [showDebug, setShowDebug] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
+  const [importJsonText, setImportJsonText] = useState('');
 
   useEffect(() => {
     const loaded = loadSearchSettings();
@@ -266,6 +267,98 @@ export default function SearchSettingsForm() {
       setStatusMessage('Share link copied to clipboard.');
     } catch {
       setStatusMessage(`Share link: ${url}`);
+    }
+  }
+
+  async function handleCopyJson() {
+    const json = JSON.stringify(settings, null, 2);
+    try {
+      await navigator.clipboard.writeText(json);
+      setStatusMessage('Settings JSON copied to clipboard.');
+    } catch {
+      setImportJsonText(json);
+      setStatusMessage('Could not access clipboard — JSON placed in the box below.');
+    }
+  }
+
+  function handleDownloadJson() {
+    const json = JSON.stringify(settings, null, 2);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'sitecoreai-search-settings.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    setStatusMessage('Downloaded sitecoreai-search-settings.json.');
+  }
+
+  function handleImportJson() {
+    const raw = importJsonText.trim();
+    if (!raw) {
+      setStatusMessage('Paste settings JSON first.');
+      return;
+    }
+    try {
+      const parsed = JSON.parse(raw);
+      let incomingSources: SavedSearchSource[] = [];
+      let nextShowDebug = showDebug;
+      let nextActiveId: string | null = null;
+
+      if (parsed && Array.isArray(parsed.sources)) {
+        incomingSources = parsed.sources;
+        if (typeof parsed.showDebug === 'boolean') nextShowDebug = parsed.showDebug;
+        if (typeof parsed.activeSourceId === 'string') nextActiveId = parsed.activeSourceId;
+      } else if (Array.isArray(parsed)) {
+        incomingSources = parsed;
+      } else if (parsed && typeof parsed === 'object' && parsed.contextId && parsed.searchIndexId) {
+        incomingSources = [parsed as SavedSearchSource];
+      }
+
+      const valid = incomingSources
+        .filter((s) => s && typeof s.contextId === 'string' && typeof s.searchIndexId === 'string')
+        .map((s, idx) => ({
+          id: s.id || createId(),
+          name: (s.name || `Imported source ${idx + 1}`).trim(),
+          contextId: s.contextId.trim(),
+          searchIndexId: s.searchIndexId.trim(),
+          ...(s.locale ? { locale: String(s.locale).trim() } : {}),
+          ...(s.websiteUrl ? { websiteUrl: String(s.websiteUrl).trim() } : {}),
+          ...(s.logoUrl ? { logoUrl: String(s.logoUrl).trim() } : {}),
+          ...(s.brandColor ? { brandColor: String(s.brandColor).trim() } : {}),
+        }));
+
+      if (valid.length === 0) {
+        setStatusMessage('No valid sources found in JSON (each source needs contextId and searchIndexId).');
+        return;
+      }
+
+      const resolvedActiveId =
+        nextActiveId && valid.some((s) => s.id === nextActiveId) ? nextActiveId : valid[0].id;
+      const active = valid.find((s) => s.id === resolvedActiveId) || valid[0];
+
+      setEditingId(active.id);
+      setName(active.name);
+      setContextId(active.contextId);
+      setSearchIndexId(active.searchIndexId);
+      setLocale(active.locale || '');
+      setWebsiteUrl(active.websiteUrl || '');
+      setLogoUrl(active.logoUrl || '');
+      setBrandColor(active.brandColor || '#0057b8');
+      setShowDebug(nextShowDebug);
+
+      persist(
+        {
+          sources: valid,
+          activeSourceId: resolvedActiveId,
+          showDebug: nextShowDebug,
+        },
+        `Imported ${valid.length} source${valid.length > 1 ? 's' : ''} from JSON.`
+      );
+    } catch {
+      setStatusMessage('Invalid JSON format. Please check your pasted text.');
     }
   }
 
@@ -542,6 +635,39 @@ export default function SearchSettingsForm() {
           </p>
         )}
       </form>
+
+      <hr className="settings-divider" />
+
+      <section className="feed-endpoint" aria-label="Export or import settings JSON">
+        <div className="feed-endpoint-head">
+          <strong>Export / Import JSON</strong>
+          <span className="settings-note">
+            Copy or download all saved sources as JSON to paste into another browser or environment
+          </span>
+        </div>
+        <div className="settings-actions">
+          <button type="button" onClick={handleCopyJson} className="btn-outline">
+            Copy JSON
+          </button>
+          <button type="button" onClick={handleDownloadJson} className="btn-outline">
+            Download .json
+          </button>
+        </div>
+        <textarea
+          value={importJsonText}
+          onChange={(e) => setImportJsonText(e.target.value)}
+          placeholder='Paste exported settings JSON here and click "Import JSON"...'
+          rows={5}
+          aria-label="Settings JSON"
+          className="settings-input settings-input-mono"
+          style={{ width: '100%', resize: 'vertical' }}
+        />
+        <div>
+          <button type="button" onClick={handleImportJson} className="btn-outline">
+            Import JSON
+          </button>
+        </div>
+      </section>
     </div>
   );
 }
