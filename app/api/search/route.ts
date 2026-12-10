@@ -117,8 +117,18 @@ async function executeSearch(payload: SearchPayload, headerOverrides: SitecoreSe
     let didYouMean: string[] = [];
     let autoCorrectedQuery: string | null = null;
 
-    // Half-word / prefix & "Did you mean" fallback via service.suggest() when search returns 0 results
-    if (keyphrase && results.length === 0) {
+    // Check whether the returned results actually contain the searched keyphrase
+    // (if only 1-3 pinned items came back from a SitecoreAI rule, none of them will match the partial word).
+    const keyphraseLower = keyphrase ? keyphrase.toLowerCase() : '';
+    const hasRealMatch =
+      !keyphraseLower ||
+      results.some((r) => {
+        const hay = `${r.name} ${r.description} ${r.brand} ${r.category} ${r.partNumber} ${r.modelNumber} ${r.sku}`.toLowerCase();
+        return hay.includes(keyphraseLower);
+      });
+
+    // Half-word / prefix & "Did you mean" fallback via service.suggest() when search returns 0 real matches
+    if (keyphrase && (results.length === 0 || (results.length <= 5 && !hasRealMatch))) {
       try {
         const suggestRes = await service.suggest(
           {
