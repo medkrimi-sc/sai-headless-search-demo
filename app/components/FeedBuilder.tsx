@@ -8,15 +8,30 @@ interface FeedPreviewItem {
   url: string;
   title: string;
   type: string;
+  contentType: string;
+  description: string;
+  image: string | null;
   price: number | null;
 }
+
+const PREVIEW_ITEMS = 12;
 
 interface FeedPreview {
   count: number;
   discoveredCount: number;
   durationMs: number;
   discovery: string;
+  mix: Array<[string, number]>;
   items: FeedPreviewItem[];
+}
+
+function countByType(items: FeedPreviewItem[]): Array<[string, number]> {
+  const counts = new Map<string, number>();
+  for (const i of items) {
+    const label = i.contentType || i.type || 'Page';
+    counts.set(label, (counts.get(label) || 0) + 1);
+  }
+  return Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
 }
 
 interface SitemapPreview {
@@ -27,7 +42,7 @@ interface SitemapPreview {
 export default function FeedBuilder() {
   const [origin, setOrigin] = useState('');
   const [website, setWebsite] = useState('');
-  const [contentType, setContentType] = useState<ProspectContentType>('events');
+  const [contentType, setContentType] = useState<ProspectContentType>('all');
   const [pathFilter, setPathFilter] = useState('');
   const [limit, setLimit] = useState(50);
   const [loadingFeed, setLoadingFeed] = useState(false);
@@ -75,7 +90,7 @@ export default function FeedBuilder() {
     setStatus('Crawling prospect site and reading metadata… this can take up to 40 seconds.');
     setFeedPreview(null);
     try {
-      const res = await fetch(`/api/feed/?${query}`);
+      const res = await fetch(`/api/feed/?${query}`, { cache: 'no-store' });
       const data = await res.json();
       if (!res.ok) {
         setStatus(data.error || 'Feed request failed.');
@@ -86,10 +101,14 @@ export default function FeedBuilder() {
         discoveredCount: data.source?.discoveredCount ?? data.count,
         durationMs: data.durationMs,
         discovery: data.source?.discovery ?? 'unknown',
-        items: (data.items || []).slice(0, 8).map((i: FeedPreviewItem) => ({
+        mix: countByType(data.items || []),
+        items: (data.items || []).slice(0, PREVIEW_ITEMS).map((i: FeedPreviewItem) => ({
           url: i.url,
           title: i.title,
           type: i.type,
+          contentType: i.contentType || i.type,
+          description: i.description,
+          image: i.image,
           price: i.price,
         })),
       });
@@ -114,7 +133,7 @@ export default function FeedBuilder() {
     setStatus('Discovering URLs for the XML sitemap…');
     setXmlPreview(null);
     try {
-      const res = await fetch(`/api/sitemap/?${query}`);
+      const res = await fetch(`/api/sitemap/?${query}`, { cache: 'no-store' });
       const text = await res.text();
       if (!res.ok) {
         let message = 'Sitemap request failed.';
@@ -221,7 +240,10 @@ export default function FeedBuilder() {
         <div className="feed-endpoint">
           <div className="feed-endpoint-head">
             <strong>JSON feed</strong>
-            <span className="settings-note">Title, URL, description, image, dates, brand, SKU, price, event location</span>
+            <span className="settings-note">
+              Title, URL, content type, description and image on every item, plus dates, brand, SKU, price and event
+              location when the page has them
+            </span>
           </div>
           <div className="brand-grab-url-row">
             <input
@@ -281,20 +303,44 @@ export default function FeedBuilder() {
               {feedPreview.count} items · {feedPreview.discoveredCount} discovered · via {feedPreview.discovery} ·{' '}
               {(feedPreview.durationMs / 1000).toFixed(1)}s
             </p>
-            <ul className="feed-preview-list">
+            {feedPreview.mix.length > 0 && (
+              <p className="feed-preview-mix">
+                {feedPreview.mix.map(([label, n]) => (
+                  <span key={label} className="feed-type-tag">
+                    {label} · {n}
+                  </span>
+                ))}
+              </p>
+            )}
+            <ul className="feed-card-list">
               {feedPreview.items.map((item) => (
-                <li key={item.url}>
-                  <strong>{item.title}</strong>{' '}
-                  <span className="badge badge-cat">{item.type}</span>
-                  {item.price != null && <span className="feed-preview-price"> ${item.price.toFixed(2)}</span>}
-                  <div>
-                    <a href={item.url} target="_blank" rel="noreferrer">
-                      {item.url}
-                    </a>
+                <li key={item.url} className="feed-card">
+                  <div className="feed-card-image">
+                    {item.image ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={item.image} alt="" loading="lazy" referrerPolicy="no-referrer" />
+                    ) : (
+                      <span>No image</span>
+                    )}
+                  </div>
+                  <div className="feed-card-body">
+                    <div className="feed-card-head">
+                      <a href={item.url} target="_blank" rel="noreferrer" className="feed-card-title">
+                        {item.title}
+                      </a>
+                      <span className="feed-type-tag">{item.contentType}</span>
+                      {item.price != null && <span className="feed-preview-price">${item.price.toFixed(2)}</span>}
+                    </div>
+                    {item.description && <p className="feed-card-desc">{item.description}</p>}
                   </div>
                 </li>
               ))}
             </ul>
+            {feedPreview.count > feedPreview.items.length && (
+              <p className="settings-note">
+                Showing the first {feedPreview.items.length} of {feedPreview.count} items. Copy the JSON feed URL for all of them.
+              </p>
+            )}
           </div>
         )}
 

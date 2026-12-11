@@ -136,7 +136,18 @@ export function parseProspectQuery(sp: URLSearchParams, maxLimit: number): Prosp
   const limit =
     Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, maxLimit) : Math.min(DEFAULT_LIMIT, maxLimit);
 
-  return { site, type: typeRaw, pathFilter: normalizePathFilter(sp.get('path')), limit };
+  // A path in the website URL itself (e.g. https://www.ikea.com/us/en/) scopes discovery when no
+  // explicit path filter is given.
+  let sitePath = '';
+  try {
+    const raw = (sp.get('url') ?? '').trim();
+    sitePath = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`).pathname;
+  } catch {
+    sitePath = '';
+  }
+  const pathFilter = normalizePathFilter(sp.get('path')) || normalizePathFilter(sitePath === '/' ? '' : sitePath);
+
+  return { site, type: typeRaw, pathFilter, limit };
 }
 
 // ---------- Fetch helpers ----------
@@ -215,7 +226,11 @@ function makeMatcher(query: ProspectQuery): (u: URL) => boolean {
     const path = u.pathname.toLowerCase();
     const stripped = path.replace(/\/+$/, '');
     if (!stripped || ASSET_RE.test(path)) return false;
-    if (SECTION_ROOTS.has(stripped) || (filterRoot && stripped === filterRoot)) return false;
+    const unlocalized = stripped.replace(/^\/[a-z]{2}([-_][a-z]{2,4})?(?=\/|$)/i, '');
+    if (!unlocalized) return false; // a language home page such as /it-IT/
+    if (SECTION_ROOTS.has(stripped) || SECTION_ROOTS.has(unlocalized) || (filterRoot && stripped === filterRoot)) {
+      return false;
+    }
     if (pathFilter && !path.includes(pathFilter)) return false;
     if (pattern && !pattern.test(path)) return false;
     return true;
@@ -269,12 +284,19 @@ async function collectFromSitemaps(
       continue;
     }
 
+    const matching: Array<{ key: string; lastmod: string | null }> = [];
     for (const e of entries) {
       const u = safeUrl(e.loc);
       if (!u || !matches(u)) continue;
-      const key = `${u.origin}${u.pathname}${u.search}`;
-      if (!found.has(key)) found.set(key, { url: key, lastmod: e.lastmod });
-      if (found.size >= query.limit) return Array.from(found.values());
+      matching.push({ key: `${u.origin}${u.pathname}${u.search}`, lastmod: e.lastmod });
+    }
+    // For "All pages", sample the whole file evenly: sitemaps are usually grouped by section, so the
+    // first N entries would all be one kind of page.
+    const stride = query.type === 'all' ? Math.max(1, Math.ceil(matching.length / candidateCap(query))) : 1;
+    for (let i = 0; i < matching.length; i += stride) {
+      const { key, lastmod } = matching[i];
+      if (!found.has(key)) found.set(key, { url: key, lastmod });
+      if (found.size >= candidateCap(query)) return Array.from(found.values());
     }
   }
   return Array.from(found.values());
@@ -292,7 +314,7 @@ async function collectFromListing(
 
   const found = new Map<string, DiscoveredUrl>();
   for (const page of Array.from(new Set(pages))) {
-    if (Date.now() >= deadline || found.size >= query.limit) break;
+    if (Date.now() >= deadline || found.size >= candidateCap(query)) break;
     const html = await fetchText(page, 8000, MAX_HTML_CHARS);
     if (!html) continue;
 
@@ -301,10 +323,88 @@ async function collectFromListing(
       if (!u || !matches(u)) continue;
       const key = `${u.origin}${u.pathname}${u.search}`;
       if (!found.has(key)) found.set(key, { url: key, lastmod: null });
-      if (found.size >= query.limit) break;
+      if (found.size >= candidateCap(query)) break;
     }
   }
   return Array.from(found.values());
+}
+
+// ---------- Content mix ----------
+
+const LOCALE_SEGMENT = /^[a-z]{2}([-_][a-z]{2,4})?$/i;
+
+/** For "All pages", read a much larger pool of candidate URLs so the final pick can mix content types. */
+function candidateCap(query: ProspectQuery): number {
+  return query.type === 'all' ? Math.min(Math.max(query.limit * 8, 400), 4000) : query.limit;
+}
+
+function pathSegments(url: string): string[] {
+  const segs = (safeUrl(url)?.pathname.toLowerCase() ?? '').split('/').filter(Boolean);
+  return segs.length > 0 && LOCALE_SEGMENT.test(segs[0]) ? segs.slice(1) : segs;
+}
+
+/** Best guess of a URL's content type from its path alone (before the page is fetched). */
+function guessTypeFromPath(url: string): ConcreteType | 'page' {
+  const path = `/${pathSegments(url).join('/')}`;
+  for (const t of ['products', 'events', 'news', 'blog'] as const) {
+    if (TYPE_PATTERNS[t].test(path)) return t;
+  }
+  return 'page';
+}
+
+function roundRobin<T>(groups: T[][], limit: number): T[] {
+  const out: T[] = [];
+  const queues = groups.map((g) => [...g]);
+  while (out.length < limit && queues.some((q) => q.length > 0)) {
+    for (const q of queues) {
+      const next = q.shift();
+      if (next !== undefined) out.push(next);
+      if (out.length >= limit) break;
+    }
+  }
+  return out;
+}
+
+/**
+ * Picks a balanced mix for "All pages": the same page in several languages counts once, then URLs are
+ * taken in turn from each content type (articles, products, pages, events, news) and, within a type,
+ * from each site section, so one large section cannot crowd out the rest.
+ */
+function balanceMix(urls: DiscoveredUrl[], limit: number): DiscoveredUrl[] {
+  const hasLocale = (url: string) => LOCALE_SEGMENT.test((safeUrl(url)?.pathname ?? '').split('/').filter(Boolean)[0] ?? '');
+  const byPath = new Map<string, DiscoveredUrl>();
+  for (const d of urls) {
+    const key = pathSegments(d.url).join('/');
+    const existing = byPath.get(key);
+    if (!existing || (hasLocale(existing.url) && !hasLocale(d.url))) byPath.set(key, d);
+  }
+  const deduped = Array.from(byPath.values());
+  // Stick to the default language when the site has enough pages in it
+  const defaultLanguage = deduped.filter((d) => !hasLocale(d.url));
+  const unique = defaultLanguage.length >= limit ? defaultLanguage : deduped;
+
+  const byType = new Map<string, Map<string, DiscoveredUrl[]>>();
+  for (const d of unique) {
+    const type = guessTypeFromPath(d.url);
+    const section = pathSegments(d.url)[0] ?? '';
+    if (!byType.has(type)) byType.set(type, new Map());
+    const sections = byType.get(type) as Map<string, DiscoveredUrl[]>;
+    if (!sections.has(section)) sections.set(section, []);
+    (sections.get(section) as DiscoveredUrl[]).push(d);
+  }
+
+  const order = ['blog', 'products', 'page', 'events', 'news'];
+  const typeLists = order
+    .filter((t) => byType.has(t))
+    .map((t) => {
+      const sections = Array.from((byType.get(t) as Map<string, DiscoveredUrl[]>).values());
+      return roundRobin(sections, Number.MAX_SAFE_INTEGER);
+    });
+  return roundRobin(typeLists, limit);
+}
+
+function pickForQuery(urls: DiscoveredUrl[], query: ProspectQuery): DiscoveredUrl[] {
+  return query.type === 'all' ? balanceMix(urls, query.limit) : urls.slice(0, query.limit);
 }
 
 export async function discoverProspectUrls(
@@ -314,10 +414,10 @@ export async function discoverProspectUrls(
   const matches = makeMatcher(query);
 
   const fromSitemaps = await collectFromSitemaps(query, matches, deadline);
-  if (fromSitemaps.length > 0) return { urls: fromSitemaps, source: 'sitemap' };
+  if (fromSitemaps.length > 0) return { urls: pickForQuery(fromSitemaps, query), source: 'sitemap' };
 
   const fromListing = await collectFromListing(query, matches, deadline);
-  if (fromListing.length > 0) return { urls: fromListing, source: 'listing' };
+  if (fromListing.length > 0) return { urls: pickForQuery(fromListing, query), source: 'listing' };
 
   return { urls: [], source: 'none' };
 }
@@ -340,6 +440,8 @@ export interface ProspectItem {
   id: string;
   url: string;
   type: string;
+  /** Human label for the type: Article, Product, Page, Event or News. */
+  contentType: string;
   schemaType: string | null;
   title: string;
   description: string;
@@ -355,6 +457,10 @@ export interface ProspectItem {
   startDate: string | null;
   endDate: string | null;
   location: string | null;
+  /** Internal: other title options, used to replace generic site-wide titles. Not sent in the feed. */
+  titleCandidates?: string[];
+  /** Internal: image options in priority order, checked for public access before the feed is sent. */
+  imageCandidates?: string[];
 }
 
 function metaMap(html: string): Map<string, string> {
@@ -369,8 +475,13 @@ function metaMap(html: string): Map<string, string> {
 }
 
 function pageTitle(html: string): string {
-  const t = html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1];
-  return t ? decodeHtml(t).trim() : '';
+  // Prefer the document <title> in <head>; <title> elements inside inline SVGs are icon labels.
+  const head = html.match(/<head\b[\s\S]*?<\/head>/i)?.[0] || html;
+  for (const m of head.matchAll(/<title[^>]*>([^<]*)<\/title>/gi)) {
+    const t = decodeHtml(m[1]).trim();
+    if (t) return t;
+  }
+  return '';
 }
 
 function slugTitle(url: string): string {
@@ -467,13 +578,30 @@ function isNumeric(v: unknown): boolean {
   return v !== null && v !== undefined && String(v).trim() !== '' && Number.isFinite(Number(v));
 }
 
-function resolveType(url: string, schemaType: string | null, query: ProspectQuery): string {
+const OG_TYPE_TO_TYPE: Record<string, string> = {
+  article: 'blog',
+  'blog': 'blog',
+  product: 'products',
+  'product.item': 'products',
+  'og:product': 'products',
+  event: 'events',
+};
+
+const CONTENT_TYPE_LABELS: Record<string, string> = {
+  products: 'Product',
+  events: 'Event',
+  blog: 'Article',
+  news: 'News',
+  page: 'Page',
+};
+
+/** Content type from the page's own declarations: JSON-LD first, then og:type, then the URL path. */
+function resolveType(url: string, schemaType: string | null, query: ProspectQuery, ogType = ''): string {
   if (query.type !== 'all') return query.type;
-  const path = safeUrl(url)?.pathname.toLowerCase() ?? '';
-  for (const t of ['products', 'events', 'blog', 'news'] as const) {
-    if (TYPE_PATTERNS[t].test(path)) return t;
-  }
-  return (schemaType && SCHEMA_TO_TYPE[schemaType]) || 'page';
+  if (schemaType && SCHEMA_TO_TYPE[schemaType]) return SCHEMA_TO_TYPE[schemaType];
+  const og = OG_TYPE_TO_TYPE[ogType.trim().toLowerCase()];
+  if (og) return og;
+  return guessTypeFromPath(url);
 }
 
 // ---------- Title / description / image extraction ----------
@@ -589,6 +717,56 @@ interface SiteDefaults {
   image: string;
 }
 
+const imageChecks = new Map<string, Promise<boolean>>();
+
+/**
+ * True when the URL serves an image publicly. Catches og:images that point at a private host (for
+ * example a CMS authoring server that redirects to a login page). Results are cached.
+ */
+function isPublicImage(url: string): Promise<boolean> {
+  const cached = imageChecks.get(url);
+  if (cached) return cached;
+  const check = (async () => {
+    for (const method of ['HEAD', 'GET'] as const) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 4000);
+      try {
+        const res = await fetch(url, {
+          method,
+          signal: controller.signal,
+          redirect: 'follow',
+          cache: 'no-store',
+          headers: { 'User-Agent': USER_AGENT, Accept: 'image/*,*/*;q=0.5', ...(method === 'GET' ? { Range: 'bytes=0-1023' } : {}) },
+        });
+        void res.body?.cancel();
+        const type = res.headers.get('content-type') || '';
+        if (res.ok && /^image\//i.test(type)) return true;
+        if (res.ok && /text\/html/i.test(type)) return false; // a login or error page
+        if (method === 'HEAD' && (res.status === 405 || res.status === 403 || !type)) continue;
+        if (res.ok && !type) return true;
+        return false;
+      } catch {
+        if (method === 'GET') return false;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    return false;
+  })();
+  imageChecks.set(url, check);
+  if (imageChecks.size > 5000) imageChecks.clear();
+  return check;
+}
+
+/** The first candidate image that actually loads. */
+async function firstPublicImage(candidates: string[]): Promise<string> {
+  const unique = Array.from(new Set(candidates.filter(Boolean))).slice(0, 5);
+  for (const url of unique) {
+    if (await isPublicImage(url)) return url;
+  }
+  return '';
+}
+
 /** Site-wide fallbacks, read once from the home page, so every item gets a description and image. */
 async function loadSiteDefaults(origin: string): Promise<SiteDefaults> {
   const page = await fetchPage(origin + '/', 6000, MAX_HTML_CHARS);
@@ -598,10 +776,12 @@ async function loadSiteDefaults(origin: string): Promise<SiteDefaults> {
   const base = baseUrlOf(html, finalUrl);
   const content = contentBlock(html);
   const iconHref = html.match(/<link\b[^>]*\brel=["'][^"']*apple-touch-icon[^"']*["'][^>]*>/i)?.[0];
-  const image =
-    absoluteImage(meta.get('og:image') || meta.get('og:image:url') || meta.get('twitter:image') || '', base) ||
-    absoluteImage(firstContentImage(content), base) ||
-    absoluteImage(iconHref ? attr(iconHref, 'href') : '', base);
+  const image = await firstPublicImage([
+    absoluteImage(meta.get('og:image') || meta.get('og:image:url') || '', base),
+    absoluteImage(meta.get('twitter:image') || '', base),
+    absoluteImage(firstContentImage(content), base),
+    absoluteImage(iconHref ? attr(iconHref, 'href') : '', base),
+  ]);
   return {
     title: meta.get('og:site_name') || meta.get('og:title') || pageTitle(html) || new URL(origin).hostname,
     description:
@@ -612,10 +792,12 @@ async function loadSiteDefaults(origin: string): Promise<SiteDefaults> {
 
 function fallbackItem(d: DiscoveredUrl, query: ProspectQuery, site: SiteDefaults): ProspectItem {
   const title = slugTitle(d.url);
+  const type = resolveType(d.url, null, query);
   return {
     id: d.url,
     url: d.url,
-    type: resolveType(d.url, null, query),
+    type,
+    contentType: CONTENT_TYPE_LABELS[type] || 'Page',
     schemaType: null,
     title,
     description: site.description || `${title} — ${site.title}`,
@@ -644,35 +826,48 @@ function parseItem(html: string, pageUrl: string, d: DiscoveredUrl, query: Prosp
   const base = baseUrlOf(html, pageUrl);
   const content = contentBlock(html);
 
-  const title =
-    pickText(node.name) ||
-    meta.get('og:title') ||
-    meta.get('twitter:title') ||
-    pageTitle(html) ||
-    firstHeading(content) ||
-    slugTitle(d.url);
+  const titleCandidates = Array.from(
+    new Set(
+      [
+        meta.get('og:title'),
+        pickText(node.name),
+        meta.get('twitter:title'),
+        pageTitle(html),
+        firstHeading(content),
+        slugTitle(d.url),
+      ]
+        .map((t) => (t || '').replace(/\s+/g, ' ').trim())
+        .filter(Boolean)
+    )
+  );
+  const title = titleCandidates[0];
 
-  const description =
-    pickText(node.description) ||
-    meta.get('description') ||
+  const description = truncate(
     meta.get('og:description') ||
-    meta.get('twitter:description') ||
-    firstParagraph(content) ||
-    site.description ||
-    `${title} — ${site.title}`;
+      stripTags(pickText(node.description)) ||
+      meta.get('description') ||
+      meta.get('twitter:description') ||
+      firstParagraph(content) ||
+      site.description ||
+      `${title} — ${site.title}`
+  );
 
-  // og:image first, then the first image in the content block, then structured data, then the site default.
-  const image =
-    absoluteImage(meta.get('og:image') || meta.get('og:image:url') || meta.get('og:image:secure_url') || '', base) ||
-    absoluteImage(firstContentImage(content), base) ||
-    absoluteImage(meta.get('twitter:image') || meta.get('twitter:image:src') || '', base) ||
-    absoluteImage(pickText(node.image), base) ||
-    site.image;
+  // Declared images first (og:image, then JSON-LD, then twitter:image), then the first image in the
+  // content block, then the site's default image.
+  const imageCandidates = [
+    absoluteImage(meta.get('og:image') || meta.get('og:image:url') || meta.get('og:image:secure_url') || '', base),
+    absoluteImage(pickText(node.image), base),
+    absoluteImage(meta.get('twitter:image') || meta.get('twitter:image:src') || '', base),
+    absoluteImage(firstContentImage(content), base),
+  ].filter(Boolean);
+  const image = imageCandidates[0] || site.image;
 
+  const type = resolveType(d.url, schemaType, query, meta.get('og:type') || '');
   return {
     id: d.url,
     url: d.url,
-    type: resolveType(d.url, schemaType, query),
+    type,
+    contentType: CONTENT_TYPE_LABELS[type] || 'Page',
     schemaType,
     title,
     description,
@@ -688,13 +883,39 @@ function parseItem(html: string, pageUrl: string, d: DiscoveredUrl, query: Prosp
     startDate: pickText(node.startDate) || null,
     endDate: pickText(node.endDate) || null,
     location: locationText(node.location) || null,
+    titleCandidates,
+    imageCandidates,
   };
+}
+
+/**
+ * Some sites reuse one og:title on every page (e.g. "Brand | Resources"). When several items share
+ * a title, each falls back to its next distinct candidate (JSON-LD name, <title>, <h1>, URL slug).
+ */
+function dedupeGenericTitles(items: ProspectItem[]): ProspectItem[] {
+  // How many items offer each title anywhere in their candidates
+  const counts = new Map<string, number>();
+  for (const i of items) {
+    for (const t of new Set(i.titleCandidates?.length ? i.titleCandidates : [i.title])) {
+      counts.set(t, (counts.get(t) || 0) + 1);
+    }
+  }
+  return items.map((item) => {
+    const { titleCandidates = [], ...rest } = item;
+    if ((counts.get(item.title) || 0) < 2) return rest;
+    const better = titleCandidates.find((t) => (counts.get(t) || 0) < 2);
+    return better ? { ...rest, title: better } : rest;
+  });
 }
 
 async function enrichUrl(d: DiscoveredUrl, query: ProspectQuery, site: SiteDefaults): Promise<ProspectItem> {
   const page = await fetchPage(d.url, 6000, MAX_HTML_CHARS);
   if (!page) return fallbackItem(d, query, site);
-  return parseItem(page.html, page.finalUrl, d, query, site);
+  const { imageCandidates = [], ...item } = parseItem(page.html, page.finalUrl, d, query, site);
+  // Declared images first (og:image, JSON-LD, twitter:image), then the first content image; skip any
+  // that do not load publicly.
+  const image = (await firstPublicImage(imageCandidates)) || site.image;
+  return { ...item, image: image || null };
 }
 
 async function mapWithConcurrency<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -722,5 +943,5 @@ export async function buildProspectFeed(
   const items = await mapWithConcurrency(slice, ENRICH_CONCURRENCY, (d) =>
     Date.now() < deadline ? enrichUrl(d, query, site) : Promise.resolve(fallbackItem(d, query, site))
   );
-  return { items, discovery: source, discoveredCount: urls.length };
+  return { items: dedupeGenericTitles(items), discovery: source, discoveredCount: urls.length };
 }
