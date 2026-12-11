@@ -140,6 +140,8 @@ function normalizeUrl(rawUrl: string, slugOrId: string): string {
     }
   }
   if (slugOrId) {
+    // Many indexes store the page address itself as the document id (and have no url field)
+    if (/^https?:\/\//i.test(slugOrId)) return slugOrId;
     return `/products/${encodeURIComponent(slugOrId.toLowerCase())}/`;
   }
   return '#';
@@ -182,7 +184,7 @@ export function normalizeSearchDocument(doc: SearchDocument): NormalizedSearchRe
   const brand = pickString(record, ['brand.name', 'brand', 'brandName', 'Brand Name']);
   const category = pickString(record, ['topCategory', 'category', 'Category']);
   const image = pickString(record, ['imageUrl', 'image_url', 'image', 'thumbnail', 'og_image', 'og:image']);
-  const rawUrl = pickString(record, ['url', 'og_url', 'og:url', 'link']);
+  const rawUrl = pickString(record, ['url', 'og_url', 'og:url', 'link', 'uri', 'page_url', 'canonical_url', 'href']);
   const partNumber = pickString(record, ['partNumber', 'part_number', 'Part Number', 'mpn', 'sku']);
   const modelNumber = pickString(record, ['modelNumber', 'model_number', 'model', 'Model Number', 'Model', 'mpn']);
   const sku = pickString(record, ['sku', 'SKU', 'product_sku', 'gtin', 'upc']);
