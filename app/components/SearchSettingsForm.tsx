@@ -101,12 +101,12 @@ export default function SearchSettingsForm() {
         setStatusMessage(data.error || 'Could not grab brand info from that URL.');
         return;
       }
-      if (data.websiteUrl) setWebsiteUrl(data.websiteUrl);
       if (data.logoUrl) setLogoUrl(data.logoUrl);
       if (data.brandColor) setBrandColor(data.brandColor);
       if (!name.trim() && data.siteName) setName(data.siteName);
       setStatusMessage(
-        data.note || `Grabbed brand logo and color (${data.brandColor || '#0057b8'}) from ${data.siteName || target}.`
+        data.note ||
+          `Grabbed logo and brand color ${data.brandColor || '#0057b8'}${data.colorSource ? ` (from ${data.colorSource})` : ''} from ${data.siteName || target}.`
       );
     } catch {
       setStatusMessage('Failed to reach brand fetcher.');
