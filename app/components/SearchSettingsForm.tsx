@@ -407,7 +407,7 @@ export default function SearchSettingsForm() {
       setBrandColor('#0057b8');
     }
     setShowDebug(defaults.showDebug);
-    setStatusMessage('Reset to default demo sources (Watts Water & Bright Horizons).');
+    setStatusMessage('Reset to default demo source (Prospera).');
   }
 
   return (

@@ -20,27 +20,17 @@ const STORAGE_KEY = 'watts_sitecore_search_settings_v1';
 export const DEFAULT_SETTINGS: BrowserSearchSettings = {
   sources: [
     {
-      id: 'src_mxhr67m1_y1iyi',
-      name: 'Watts Water',
+      id: 'src_mxjfe27j_w2tuz',
+      name: 'Prospera',
       contextId: 'REDACTED_CONTEXT_ID',
       searchIndexId: 'REDACTED_SEARCH_INDEX_ID',
-      websiteUrl: 'https://watts.com/',
+      websiteUrl: 'https://prospera-sym.vercel.app/',
       logoUrl:
-        'https://www.watts.ca/dfsmedia/0533dbba17714b1ab581ab07a4cbb521/658646-50061/639305400830000000',
-      brandColor: '#0057b8',
-    },
-    {
-      id: 'src_mxhrkkum_ggxyo',
-      name: 'Bright Horizons',
-      contextId: 'REDACTED_CONTEXT_ID',
-      searchIndexId: 'REDACTED_SEARCH_INDEX_ID',
-      websiteUrl: 'https://www.brighthorizons.com/',
-      logoUrl:
-        'https://www.brighthorizons.com/-/media/images/placeholder/logos/logo-pinned-nav.png',
-      brandColor: '#ffc40d',
+        'https://prospera-sym.vercel.app/api/media?src=https%3A%2F%2Fxmc-scaiseuse1203d-sitecoreais98b8-prod725f.sitecorecloud.io%2F-%2Fmedia%2FProject%2Findustry-verticals%2Fprospera%2Fpages%2Fprospera-dark1.png%3Fh%3D1728%26iar%3D0%26w%3D7708%26ttc%3D63932616565%26tt%3DF7338E79E76C7ED1B631D7F7B87AC74D%26hash%3D07F150B32179187D2A9DE00BEBE76CAE',
+      brandColor: '#321e37',
     },
   ],
-  activeSourceId: 'src_mxhrkkum_ggxyo',
+  activeSourceId: 'src_mxjfe27j_w2tuz',
   showDebug: true,
 };
 
