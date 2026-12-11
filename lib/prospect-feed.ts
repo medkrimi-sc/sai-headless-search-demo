@@ -142,6 +142,15 @@ export function parseProspectQuery(sp: URLSearchParams, maxLimit: number): Prosp
 // ---------- Fetch helpers ----------
 
 async function fetchText(url: string, timeoutMs: number, maxChars: number): Promise<string | null> {
+  return (await fetchPage(url, timeoutMs, maxChars))?.html ?? null;
+}
+
+/** Fetches an HTML page and reports the final URL after redirects (used to resolve relative links). */
+async function fetchPage(
+  url: string,
+  timeoutMs: number,
+  maxChars: number
+): Promise<{ html: string; finalUrl: string } | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -157,7 +166,7 @@ async function fetchText(url: string, timeoutMs: number, maxChars: number): Prom
     if (!res.ok) return null;
     const contentType = res.headers.get('content-type') || '';
     if (/^(image|video|audio|font)\//i.test(contentType)) return null;
-    return (await res.text()).slice(0, maxChars);
+    return { html: (await res.text()).slice(0, maxChars), finalUrl: res.url || url };
   } catch {
     return null;
   } finally {
@@ -467,15 +476,150 @@ function resolveType(url: string, schemaType: string | null, query: ProspectQuer
   return (schemaType && SCHEMA_TO_TYPE[schemaType]) || 'page';
 }
 
-function fallbackItem(d: DiscoveredUrl, query: ProspectQuery): ProspectItem {
+// ---------- Title / description / image extraction ----------
+
+const IMG_SKIP_PATTERN =
+  /(logo|icon|sprite|favicon|avatar|badge|pixel|spacer|blank|placeholder|loader|spinner|tracking|1x1|transparent)/i;
+
+function attr(tag: string, name: string): string {
+  const m = tag.match(new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i'));
+  return decodeHtml((m?.[1] ?? m?.[2] ?? m?.[3] ?? '').trim());
+}
+
+/** Picks the largest candidate from a srcset attribute. */
+function bestFromSrcset(srcset: string): string {
+  let best = '';
+  let bestScore = -1;
+  for (const part of srcset.split(/,\s+(?=\S)/)) {
+    const [u, d] = part.trim().split(/\s+/);
+    if (!u) continue;
+    const score = d ? parseFloat(d) || 0 : 1;
+    if (score > bestScore) {
+      best = u;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+/** Returns the main content region of a page: <main>, <article> or [role=main], else <body> minus header/nav/footer. */
+function contentBlock(html: string): string {
+  const region =
+    html.match(/<main\b[\s\S]*?<\/main>/i)?.[0] ||
+    html.match(/<[a-z]+\b[^>]*\brole=["']main["'][\s\S]*$/i)?.[0] ||
+    html.match(/<article\b[\s\S]*?<\/article>/i)?.[0] ||
+    html.match(/<body\b[\s\S]*<\/body>/i)?.[0] ||
+    html;
+  return region
+    .replace(/<(script|style|noscript|template|svg)\b[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<(header|nav|footer)\b[\s\S]*?<\/\1>/gi, ' ');
+}
+
+/** First meaningful image inside the content block (skips logos, icons, tracking pixels, data URIs and tiny images). */
+function firstContentImage(content: string): string {
+  for (const m of content.matchAll(/<(img|source)\b[^>]*>/gi)) {
+    const tag = m[0];
+    const candidates = [
+      attr(tag, 'data-src'),
+      attr(tag, 'data-lazy-src'),
+      attr(tag, 'data-original'),
+      bestFromSrcset(attr(tag, 'data-srcset')),
+      bestFromSrcset(attr(tag, 'srcset')),
+      attr(tag, 'src'),
+    ].filter(Boolean);
+    const src = candidates.find((c) => !/^data:/i.test(c));
+    if (!src) continue;
+    if (/\.svg(\?|$)/i.test(src) || IMG_SKIP_PATTERN.test(src)) continue;
+    const width = parseInt(attr(tag, 'width'), 10);
+    const height = parseInt(attr(tag, 'height'), 10);
+    if ((width && width < 80) || (height && height < 80)) continue;
+    return src;
+  }
+  // Inline background images, e.g. hero banners
+  const bg = content.match(/background(?:-image)?\s*:\s*url\(\s*['"]?([^'")]+)['"]?\s*\)/i)?.[1];
+  if (bg && !/^data:/i.test(bg) && !IMG_SKIP_PATTERN.test(bg)) return decodeHtml(bg);
+  return '';
+}
+
+function stripTags(s: string): string {
+  return decodeHtml(
+    s
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;|&#160;/g, ' ')
+  )
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function truncate(s: string, max = 300): string {
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), max - 40)).trim()}…`;
+}
+
+/** First paragraph of real prose in the content block. */
+function firstParagraph(content: string): string {
+  for (const m of content.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)) {
+    const text = stripTags(m[1]);
+    if (text.length >= 40) return truncate(text);
+  }
+  return '';
+}
+
+function firstHeading(content: string): string {
+  const h = content.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1];
+  return h ? stripTags(h) : '';
+}
+
+/** Base URL for resolving relative links: <base href> if present, else the page's final URL. */
+function baseUrlOf(html: string, pageUrl: string): string {
+  const href = html.match(/<base\b[^>]*\bhref=["']([^"']+)["']/i)?.[1];
+  return (href && safeUrl(decodeHtml(href), pageUrl)?.toString()) || pageUrl;
+}
+
+/** Resolves an image reference to an absolute http(s) URL (handles relative, root-relative and protocol-relative paths). */
+function absoluteImage(raw: string, base: string): string {
+  const u = raw ? safeUrl(raw.trim(), base) : null;
+  return u ? u.toString() : '';
+}
+
+interface SiteDefaults {
+  title: string;
+  description: string;
+  image: string;
+}
+
+/** Site-wide fallbacks, read once from the home page, so every item gets a description and image. */
+async function loadSiteDefaults(origin: string): Promise<SiteDefaults> {
+  const page = await fetchPage(origin + '/', 6000, MAX_HTML_CHARS);
+  if (!page) return { title: new URL(origin).hostname, description: '', image: '' };
+  const { html, finalUrl } = page;
+  const meta = metaMap(html);
+  const base = baseUrlOf(html, finalUrl);
+  const content = contentBlock(html);
+  const iconHref = html.match(/<link\b[^>]*\brel=["'][^"']*apple-touch-icon[^"']*["'][^>]*>/i)?.[0];
+  const image =
+    absoluteImage(meta.get('og:image') || meta.get('og:image:url') || meta.get('twitter:image') || '', base) ||
+    absoluteImage(firstContentImage(content), base) ||
+    absoluteImage(iconHref ? attr(iconHref, 'href') : '', base);
+  return {
+    title: meta.get('og:site_name') || meta.get('og:title') || pageTitle(html) || new URL(origin).hostname,
+    description:
+      meta.get('description') || meta.get('og:description') || meta.get('twitter:description') || firstParagraph(content),
+    image,
+  };
+}
+
+function fallbackItem(d: DiscoveredUrl, query: ProspectQuery, site: SiteDefaults): ProspectItem {
+  const title = slugTitle(d.url);
   return {
     id: d.url,
     url: d.url,
     type: resolveType(d.url, null, query),
     schemaType: null,
-    title: slugTitle(d.url),
-    description: '',
-    image: null,
+    title,
+    description: site.description || `${title} — ${site.title}`,
+    image: site.image || null,
     publishedAt: null,
     modifiedAt: d.lastmod,
     author: null,
@@ -490,23 +634,49 @@ function fallbackItem(d: DiscoveredUrl, query: ProspectQuery): ProspectItem {
   };
 }
 
-function parseItem(html: string, d: DiscoveredUrl, query: ProspectQuery): ProspectItem {
+function parseItem(html: string, pageUrl: string, d: DiscoveredUrl, query: ProspectQuery, site: SiteDefaults): ProspectItem {
   const meta = metaMap(html);
   const primary = pickPrimary(jsonLdNodes(html));
   const node: JsonLd = primary?.node ?? {};
   const schemaType = primary?.schemaType ?? null;
   const offer: JsonLd | undefined = Array.isArray(node.offers) ? node.offers[0] : node.offers;
   const priceRaw = offer?.price ?? offer?.lowPrice;
-  const imageRaw = pickText(node.image) || meta.get('og:image') || '';
+  const base = baseUrlOf(html, pageUrl);
+  const content = contentBlock(html);
+
+  const title =
+    pickText(node.name) ||
+    meta.get('og:title') ||
+    meta.get('twitter:title') ||
+    pageTitle(html) ||
+    firstHeading(content) ||
+    slugTitle(d.url);
+
+  const description =
+    pickText(node.description) ||
+    meta.get('description') ||
+    meta.get('og:description') ||
+    meta.get('twitter:description') ||
+    firstParagraph(content) ||
+    site.description ||
+    `${title} — ${site.title}`;
+
+  // og:image first, then the first image in the content block, then structured data, then the site default.
+  const image =
+    absoluteImage(meta.get('og:image') || meta.get('og:image:url') || meta.get('og:image:secure_url') || '', base) ||
+    absoluteImage(firstContentImage(content), base) ||
+    absoluteImage(meta.get('twitter:image') || meta.get('twitter:image:src') || '', base) ||
+    absoluteImage(pickText(node.image), base) ||
+    site.image;
 
   return {
     id: d.url,
     url: d.url,
     type: resolveType(d.url, schemaType, query),
     schemaType,
-    title: pickText(node.name) || meta.get('og:title') || pageTitle(html) || slugTitle(d.url),
-    description: pickText(node.description) || meta.get('description') || meta.get('og:description') || '',
-    image: imageRaw ? safeUrl(imageRaw, d.url)?.toString() ?? null : null,
+    title,
+    description,
+    image: image || null,
     publishedAt: pickText(node.datePublished) || meta.get('article:published_time') || null,
     modifiedAt: pickText(node.dateModified) || meta.get('article:modified_time') || d.lastmod,
     author: pickText(node.author) || meta.get('author') || null,
@@ -521,10 +691,10 @@ function parseItem(html: string, d: DiscoveredUrl, query: ProspectQuery): Prospe
   };
 }
 
-async function enrichUrl(d: DiscoveredUrl, query: ProspectQuery): Promise<ProspectItem> {
-  const html = await fetchText(d.url, 6000, MAX_HTML_CHARS);
-  if (!html) return fallbackItem(d, query);
-  return parseItem(html, d, query);
+async function enrichUrl(d: DiscoveredUrl, query: ProspectQuery, site: SiteDefaults): Promise<ProspectItem> {
+  const page = await fetchPage(d.url, 6000, MAX_HTML_CHARS);
+  if (!page) return fallbackItem(d, query, site);
+  return parseItem(page.html, page.finalUrl, d, query, site);
 }
 
 async function mapWithConcurrency<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -544,10 +714,13 @@ export async function buildProspectFeed(
   query: ProspectQuery,
   deadline: number
 ): Promise<{ items: ProspectItem[]; discovery: DiscoverySource; discoveredCount: number }> {
-  const { urls, source } = await discoverProspectUrls(query, deadline);
+  const [{ urls, source }, site] = await Promise.all([
+    discoverProspectUrls(query, deadline),
+    loadSiteDefaults(query.site.origin),
+  ]);
   const slice = urls.slice(0, query.limit);
   const items = await mapWithConcurrency(slice, ENRICH_CONCURRENCY, (d) =>
-    Date.now() < deadline ? enrichUrl(d, query) : Promise.resolve(fallbackItem(d, query))
+    Date.now() < deadline ? enrichUrl(d, query, site) : Promise.resolve(fallbackItem(d, query, site))
   );
   return { items, discovery: source, discoveredCount: urls.length };
 }
