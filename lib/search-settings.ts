@@ -24,10 +24,13 @@ const STORAGE_KEY = 'sai_search_settings_v1';
 /** Earlier key; settings saved under it are moved to STORAGE_KEY on first load. */
 const LEGACY_STORAGE_KEY = 'watts_sitecore_search_settings_v1';
 
+/** The built-in demo source. Its IDs always come from the server environment. */
+export const DEFAULT_SOURCE_ID = 'src_mxjfe27j_w2tuz';
+
 export const DEFAULT_SETTINGS: BrowserSearchSettings = {
   sources: [
     {
-      id: 'src_mxjfe27j_w2tuz',
+      id: DEFAULT_SOURCE_ID,
       name: 'Prospera',
       // No IDs in code: with these empty, the server uses SITECORE_EDGE_CONTEXT_ID and
       // SITECORE_SEARCH_INDEX_ID from its environment, so they never reach the browser or the repo.
@@ -39,7 +42,7 @@ export const DEFAULT_SETTINGS: BrowserSearchSettings = {
       brandColor: '#321e37',
     },
   ],
-  activeSourceId: 'src_mxjfe27j_w2tuz',
+  activeSourceId: DEFAULT_SOURCE_ID,
   showDebug: true,
 };
 
@@ -56,7 +59,11 @@ export function loadSearchSettings(): BrowserSearchSettings {
     }
     if (!raw) return DEFAULT_SETTINGS;
     const parsed = JSON.parse(raw) as Partial<BrowserSearchSettings>;
-    const sources = Array.isArray(parsed.sources) ? parsed.sources : [];
+    // Browsers that saved the built-in source before its IDs moved to the server
+    // still hold them; drop them so they're neither shown nor sent.
+    const sources = (Array.isArray(parsed.sources) ? parsed.sources : []).map((s) =>
+      s.id === DEFAULT_SOURCE_ID ? { ...s, contextId: '', searchIndexId: '' } : s
+    );
     const activeSourceId =
       typeof parsed.activeSourceId === 'string' && sources.some((s) => s.id === parsed.activeSourceId)
         ? parsed.activeSourceId

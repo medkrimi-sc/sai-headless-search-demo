@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
   DEFAULT_SETTINGS,
+  DEFAULT_SOURCE_ID,
   loadSearchSettings,
   resetSearchSettings,
   saveSearchSettings,
@@ -559,7 +560,7 @@ export default function SearchSettingsForm() {
               type="text"
               value={contextId}
               onChange={(e) => setContextId(e.target.value)}
-              placeholder="From the Developer settings tab in SitecoreAI Deploy"
+              placeholder={editingId === DEFAULT_SOURCE_ID ? "Set on the server (hidden)" : "From the Developer settings tab in SitecoreAI Deploy"}
               className="settings-input settings-input-mono"
             />
           </div>
@@ -570,7 +571,7 @@ export default function SearchSettingsForm() {
               type="text"
               value={searchIndexId}
               onChange={(e) => setSearchIndexId(e.target.value)}
-              placeholder="e.g. 00000000-0000-0000-0000-000000000000"
+              placeholder={editingId === DEFAULT_SOURCE_ID ? "Set on the server (hidden)" : "e.g. 00000000-0000-0000-0000-000000000000"}
               className="settings-input settings-input-mono"
             />
           </div>
