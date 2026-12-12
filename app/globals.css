@@ -1730,3 +1730,14 @@ img {
     transition: none;
   }
 }
+
+.did-you-mean-corrected {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.did-you-mean-heading {
+  font-size: 1.05rem;
+  font-weight: 700;
+}

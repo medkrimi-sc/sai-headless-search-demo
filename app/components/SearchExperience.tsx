@@ -542,9 +542,13 @@ export default function SearchExperience() {
           {(autoCorrectedQuery || didYouMean.length > 0) && !loading && (
             <div className="did-you-mean-banner" role="status">
               {autoCorrectedQuery && (
-                <span>
-                  Showing results for <strong>&ldquo;{autoCorrectedQuery}&rdquo;</strong> instead of{' '}
-                  &ldquo;{keyphrase}&rdquo;.
+                <span className="did-you-mean-corrected">
+                  <strong className="did-you-mean-heading">
+                    Did you mean &ldquo;{autoCorrectedQuery}&rdquo;?
+                  </strong>
+                  <span>
+                    Showing results for &ldquo;{autoCorrectedQuery}&rdquo; instead of &ldquo;{keyphrase}&rdquo;.
+                  </span>
                 </span>
               )}
               {didYouMean.filter((s) => s !== autoCorrectedQuery).length > 0 && (
