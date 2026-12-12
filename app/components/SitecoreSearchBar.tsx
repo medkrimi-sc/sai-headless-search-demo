@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import type { QuerySuggestionItem } from '@sitecore-content-sdk/search';
 import type { NormalizedSearchResult } from '@/lib/sitecore-search';
 import { buildSearchOverrideHeaders, getActiveSearchSource } from '@/lib/search-settings';
+import { getContentPluralLabel, getDominantContentKind } from './ContentCard';
 
 interface SuggestApiResponse {
   configured: boolean;
@@ -163,7 +164,7 @@ export default function SitecoreSearchBar({
             onFocus={() => setOpen(true)}
             onKeyDown={handleKeyDown}
             placeholder={placeholder}
-            aria-label="Search products"
+            aria-label="Search"
             aria-autocomplete="both"
             autoComplete="off"
             className="big-search-input"
@@ -215,7 +216,12 @@ export default function SitecoreSearchBar({
 
               {previews.length > 0 && (
                 <div className="search-previews-col">
-                  <div className="search-dropdown-heading">Product Previews</div>
+                  <div className="search-dropdown-heading">
+                    {(() => {
+                      const label = getContentPluralLabel(getDominantContentKind(previews));
+                      return label === 'items' ? 'Top results' : `Top ${label}`;
+                    })()}
+                  </div>
                   <ul className="search-previews-list">
                     {previews.map((item) => (
                       <li key={item.id}>

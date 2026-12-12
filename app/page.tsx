@@ -1,25 +1,8 @@
-import { getProducts } from '@/lib/products';
-import CatalogBrowser, { type CatalogItemSummary } from './components/CatalogBrowser';
+import CatalogBrowser from './components/CatalogBrowser';
 import SitecoreSearchBar from './components/SitecoreSearchBar';
 import SiteHeader from './components/SiteHeader';
 
 export default function HomePage() {
-  const products = getProducts();
-
-  // First-paint items only; filter options come from the SitecoreAI Search facets client-side.
-  const initialItems: CatalogItemSummary[] = products.slice(0, 24).map((p) => ({
-    slug: p.slug,
-    partNumber: p.partNumber,
-    name: p.name,
-    brand: p.brand,
-    topCategory: p.topCategory,
-    category: p.category,
-    modelNumber: p.modelNumber,
-    listPriceUsd: p.listPriceUsd,
-    thumbnail: p.imageUrl || p.thumbnail,
-    attachmentCount: p.attachments.length,
-  }));
-
   return (
     <main>
       <SiteHeader />
@@ -51,7 +34,7 @@ export default function HomePage() {
 
       {/* Recommended content: dynamically titled & adapted to active SitecoreAI source */}
       <section className="home-catalog-section" aria-label="Recommended content">
-        <CatalogBrowser initialItems={initialItems} initialTotal={products.length} />
+        <CatalogBrowser />
       </section>
 
       {/* Content block 2: three-column features / services (grey anonymised) */}

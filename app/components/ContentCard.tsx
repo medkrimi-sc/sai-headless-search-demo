@@ -196,7 +196,7 @@ export default function ContentCard({
     );
   }
 
-  // 3. PRODUCT CARD (preserves exact Watts product layout: Price, Part #, Model, SKU)
+  // 3. PRODUCT CARD (price, part #, model, SKU when the source has them)
   if (kind === 'product') {
     return (
       <li className="product-card">

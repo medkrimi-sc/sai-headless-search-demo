@@ -12,6 +12,8 @@ interface FeedPreviewItem {
   description: string;
   image: string | null;
   price: number | null;
+  schemaType?: string | null;
+  attributes?: Record<string, unknown>;
 }
 
 const PREVIEW_ITEMS = 12;
@@ -110,6 +112,8 @@ export default function FeedBuilder() {
           description: i.description,
           image: i.image,
           price: i.price,
+          schemaType: i.schemaType,
+          attributes: i.attributes,
         })),
       });
       setStatus(
@@ -241,8 +245,8 @@ export default function FeedBuilder() {
           <div className="feed-endpoint-head">
             <strong>JSON feed</strong>
             <span className="settings-note">
-              Title, URL, content type, description and image on every item, plus dates, brand, SKU, price and event
-              location when the page has them
+              Title, URL, content type, description and image on every item, plus the page&apos;s structured data as
+              published (product attributes, offers, ratings, article metadata) when it has any
             </span>
           </div>
           <div className="brand-grab-url-row">
@@ -332,6 +336,26 @@ export default function FeedBuilder() {
                       {item.price != null && <span className="feed-preview-price">${item.price.toFixed(2)}</span>}
                     </div>
                     {item.description && <p className="feed-card-desc">{item.description}</p>}
+                    {item.attributes && Object.keys(item.attributes).length > 0 ? (
+                      <details className="feed-card-attrs">
+                        <summary>
+                          Structured data{item.schemaType ? ` (${item.schemaType})` : ''} ·{' '}
+                          {Object.keys(item.attributes).length} attributes
+                        </summary>
+                        <dl>
+                          {Object.entries(item.attributes)
+                            .slice(0, 40)
+                            .map(([k, v]) => (
+                              <div key={k}>
+                                <dt>{k}</dt>
+                                <dd>{Array.isArray(v) ? v.join(', ') : String(v)}</dd>
+                              </div>
+                            ))}
+                        </dl>
+                      </details>
+                    ) : (
+                      <span className="settings-note">No structured data on this page (title, description and image only)</span>
+                    )}
                   </div>
                 </li>
               ))}
@@ -359,32 +383,6 @@ export default function FeedBuilder() {
           </div>
         )}
 
-        <div className="feed-endpoint">
-          <div className="feed-endpoint-head">
-            <strong>Local sample catalog endpoints</strong>
-            <span className="settings-note">Moved here from the header</span>
-          </div>
-          <ul className="feed-preview-list">
-            <li>
-              <a href="/api/products/" target="_blank" rel="noreferrer">
-                JSON API
-              </a>{' '}
-              <span className="settings-note">All products as JSON</span>
-            </li>
-            <li>
-              <a href="/sitemap.xml" target="_blank" rel="noreferrer">
-                Sitemap (all)
-              </a>{' '}
-              <span className="settings-note">Every product URL</span>
-            </li>
-            <li>
-              <a href="/sitemap-sample.xml" target="_blank" rel="noreferrer">
-                Sitemap (sample 250)
-              </a>{' '}
-              <span className="settings-note">Stratified across brands and categories</span>
-            </li>
-          </ul>
-        </div>
       </div>
     </details>
   );

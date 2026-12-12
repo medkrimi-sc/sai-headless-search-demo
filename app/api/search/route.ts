@@ -23,6 +23,7 @@ function extractHeaderOverrides(req: NextRequest): SitecoreSearchOverrides {
     contextId: req.headers.get('x-sitecore-context-id') || undefined,
     searchIndexId: req.headers.get('x-sitecore-index-id') || undefined,
     locale: req.headers.get('x-sitecore-locale') || undefined,
+    websiteUrl: req.headers.get('x-source-website-url') || undefined,
   };
 }
 
@@ -31,6 +32,7 @@ async function executeSearch(payload: SearchPayload, headerOverrides: SitecoreSe
     contextId: payload.contextId || headerOverrides.contextId,
     searchIndexId: payload.searchIndexId || headerOverrides.searchIndexId,
     locale: payload.locale || headerOverrides.locale,
+    websiteUrl: headerOverrides.websiteUrl,
   };
 
   const ctx = getSearchService(overrides);
@@ -111,7 +113,7 @@ async function executeSearch(payload: SearchPayload, headerOverrides: SitecoreSe
 
     clearTimeout(timeoutId);
 
-    let results = (response.results || []).map(normalizeSearchDocument);
+    let results = (response.results || []).map((d) => normalizeSearchDocument(d, overrides.websiteUrl));
     let total = response.total ?? results.length;
     let facets = response.facets || [];
     let didYouMean: string[] = [];
@@ -173,7 +175,7 @@ async function executeSearch(payload: SearchPayload, headerOverrides: SitecoreSe
           const retryParams = { ...requestParams, keyphrase: topSuggestion };
           try {
             const retryRes = await service.search(retryParams, { signal: controller.signal });
-            const retryDocs = (retryRes.results || []).map(normalizeSearchDocument);
+            const retryDocs = (retryRes.results || []).map((d) => normalizeSearchDocument(d, overrides.websiteUrl));
             if (retryDocs.length > 0) {
               results = retryDocs;
               total = retryRes.total ?? retryDocs.length;

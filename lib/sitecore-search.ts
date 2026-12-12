@@ -5,6 +5,8 @@ export interface SitecoreSearchOverrides {
   searchIndexId?: string;
   locale?: string;
   edgeUrl?: string;
+  /** The prospect's public website, used to resolve relative result links and images. */
+  websiteUrl?: string;
 }
 
 export interface SitecoreSearchConfigState {
@@ -127,24 +129,22 @@ function pickNumber(doc: Record<string, unknown>, keys: string[]): number | null
   return null;
 }
 
-function normalizeUrl(rawUrl: string, slugOrId: string): string {
-  if (rawUrl) {
+/**
+ * Link for a search result: always the page on the prospect's own site. Absolute URLs are kept as is;
+ * relative ones resolve against the source's website URL. Many indexes store the page address as the
+ * document id (with no url field), so an id that is a URL is used too.
+ */
+function normalizeUrl(rawUrl: string, slugOrId: string, websiteUrl?: string): string {
+  for (const candidate of [rawUrl, /^https?:\/\//i.test(slugOrId) ? slugOrId : '']) {
+    if (!candidate) continue;
     try {
-      const parsed = new URL(rawUrl);
-      if (parsed.pathname.startsWith('/products/')) {
-        return parsed.pathname;
-      }
-      return rawUrl;
+      return new URL(candidate, websiteUrl || undefined).toString();
     } catch {
-      if (rawUrl.startsWith('/')) return rawUrl;
+      // not resolvable without a base URL
     }
+    if (candidate.startsWith('/')) return candidate;
   }
-  if (slugOrId) {
-    // Many indexes store the page address itself as the document id (and have no url field)
-    if (/^https?:\/\//i.test(slugOrId)) return slugOrId;
-    return `/products/${encodeURIComponent(slugOrId.toLowerCase())}/`;
-  }
-  return '#';
+  return websiteUrl || '#';
 }
 
 function resolveContentKind(
@@ -176,14 +176,22 @@ function resolveContentKind(
   return 'page';
 }
 
-export function normalizeSearchDocument(doc: SearchDocument): NormalizedSearchResult {
+export function normalizeSearchDocument(doc: SearchDocument, websiteUrl?: string): NormalizedSearchResult {
   const record = doc as Record<string, unknown>;
   const id = pickString(record, ['id', 'partNumber', 'sku', 'slug', 'url']) || Math.random().toString(36).slice(2);
   const slug = pickString(record, ['slug', 'partNumber', 'sku', 'id']);
   const name = pickString(record, ['name', 'title', 'shortDescription', 'tradeItemDescription', 'og_title', 'sku', 'id']) || 'Untitled';
   const brand = pickString(record, ['brand.name', 'brand', 'brandName', 'Brand Name']);
   const category = pickString(record, ['topCategory', 'category', 'Category']);
-  const image = pickString(record, ['imageUrl', 'image_url', 'image', 'thumbnail', 'og_image', 'og:image']);
+  const imageRaw = pickString(record, ['imageUrl', 'image_url', 'image', 'thumbnail', 'og_image', 'og:image']);
+  let image = imageRaw;
+  if (imageRaw && websiteUrl && !/^(https?:|data:)/i.test(imageRaw)) {
+    try {
+      image = new URL(imageRaw, websiteUrl).toString();
+    } catch {
+      image = imageRaw;
+    }
+  }
   const rawUrl = pickString(record, ['url', 'og_url', 'og:url', 'link', 'uri', 'page_url', 'canonical_url', 'href']);
   const partNumber = pickString(record, ['partNumber', 'part_number', 'Part Number', 'mpn', 'sku']);
   const modelNumber = pickString(record, ['modelNumber', 'model_number', 'model', 'Model Number', 'Model', 'mpn']);
@@ -223,7 +231,7 @@ export function normalizeSearchDocument(doc: SearchDocument): NormalizedSearchRe
   const location = pickString(record, ['location', 'location.name', 'venue', 'eventLocation', 'address']);
   const author = pickString(record, ['author', 'author.name', 'authorName', 'byline']);
 
-  const normalizedUrl = normalizeUrl(rawUrl, slug);
+  const normalizedUrl = normalizeUrl(rawUrl, slug, websiteUrl);
   const contentType = resolveContentKind(schemaType, {
     hasProductFields: Boolean(price != null || partNumber || modelNumber || sku),
     hasEventFields: Boolean(startDate || endDate || location),

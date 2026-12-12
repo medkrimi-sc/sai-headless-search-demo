@@ -15,7 +15,9 @@ export interface BrowserSearchSettings {
   showDebug: boolean;
 }
 
-const STORAGE_KEY = 'watts_sitecore_search_settings_v1';
+const STORAGE_KEY = 'sai_search_settings_v1';
+/** Earlier key; settings saved under it are moved to STORAGE_KEY on first load. */
+const LEGACY_STORAGE_KEY = 'watts_sitecore_search_settings_v1';
 
 export const DEFAULT_SETTINGS: BrowserSearchSettings = {
   sources: [
@@ -37,7 +39,14 @@ export const DEFAULT_SETTINGS: BrowserSearchSettings = {
 export function loadSearchSettings(): BrowserSearchSettings {
   if (typeof window === 'undefined') return DEFAULT_SETTINGS;
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    let raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      raw = window.localStorage.getItem(LEGACY_STORAGE_KEY);
+      if (raw) {
+        window.localStorage.setItem(STORAGE_KEY, raw);
+        window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+      }
+    }
     if (!raw) return DEFAULT_SETTINGS;
     const parsed = JSON.parse(raw) as Partial<BrowserSearchSettings>;
     const sources = Array.isArray(parsed.sources) ? parsed.sources : [];
@@ -59,7 +68,7 @@ export function saveSearchSettings(settings: BrowserSearchSettings): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
-    window.dispatchEvent(new Event('watts-search-settings-changed'));
+    window.dispatchEvent(new Event('search-settings-changed'));
   } catch {
     // Ignore storage quota / private mode errors
   }
@@ -69,7 +78,7 @@ export function resetSearchSettings(): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.removeItem(STORAGE_KEY);
-    window.dispatchEvent(new Event('watts-search-settings-changed'));
+    window.dispatchEvent(new Event('search-settings-changed'));
   } catch {
     // Ignore
   }
@@ -87,5 +96,6 @@ export function buildSearchOverrideHeaders(source: SavedSearchSource | null): Re
   if (source.contextId?.trim()) headers['x-sitecore-context-id'] = source.contextId.trim();
   if (source.searchIndexId?.trim()) headers['x-sitecore-index-id'] = source.searchIndexId.trim();
   if (source.locale?.trim()) headers['x-sitecore-locale'] = source.locale.trim();
+  if (source.websiteUrl?.trim()) headers['x-source-website-url'] = source.websiteUrl.trim();
   return headers;
 }

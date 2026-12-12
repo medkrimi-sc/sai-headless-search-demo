@@ -11,20 +11,6 @@ import ContentCard, {
   type ContentCardItem,
 } from './ContentCard';
 
-export interface CatalogItemSummary {
-  slug: string;
-  url?: string;
-  partNumber: string;
-  name: string;
-  brand: string;
-  topCategory: string;
-  category: string;
-  modelNumber: string;
-  listPriceUsd: string;
-  thumbnail: string;
-  attachmentCount: number;
-}
-
 interface CatalogFacet {
   name: string;
   values: string[];
@@ -57,19 +43,6 @@ interface SearchApiResponse {
   total?: number;
   results?: SearchApiResult[];
   facets?: FacetResult[];
-}
-
-interface LocalRecord {
-  slug: string;
-  name?: string;
-  partNumber?: string;
-  brand?: string;
-  topCategory?: string;
-  category?: string;
-  modelNumber?: string;
-  listPriceUsd?: number | null;
-  imageUrl?: string;
-  attachments?: unknown[];
 }
 
 const PAGE_SIZE = 24;
@@ -127,53 +100,18 @@ function mapSearchResult(r: SearchApiResult): ContentCardItem {
   };
 }
 
-function mapInitialItem(p: CatalogItemSummary): ContentCardItem {
-  const numericPrice = p.listPriceUsd && Number.isFinite(Number(p.listPriceUsd)) ? Number(p.listPriceUsd) : null;
-  return {
-    id: p.slug,
-    url: p.url || `/products/${p.slug}/`,
-    name: p.name,
-    image: p.thumbnail,
-    brand: p.brand,
-    category: p.topCategory || p.category,
-    partNumber: p.partNumber,
-    modelNumber: p.modelNumber,
-    price: numericPrice,
-    attachmentCount: p.attachmentCount,
-    contentType: 'product',
-  };
-}
-
-function mapLocalRecord(r: LocalRecord): ContentCardItem {
-  return {
-    id: r.slug,
-    url: `/products/${r.slug}/`,
-    name: r.name || '',
-    image: r.imageUrl || '',
-    brand: r.brand || '',
-    category: r.topCategory || r.category || '',
-    partNumber: r.partNumber || '',
-    modelNumber: r.modelNumber || '',
-    price: r.listPriceUsd ?? null,
-    attachmentCount: Array.isArray(r.attachments) ? r.attachments.length : 0,
-    contentType: 'product',
-  };
-}
-
-export default function CatalogBrowser({
-  initialItems,
-  initialTotal,
-}: {
-  initialItems: CatalogItemSummary[];
-  initialTotal: number;
-}) {
-  const [items, setItems] = useState<ContentCardItem[]>(() => initialItems.map(mapInitialItem));
-  const [total, setTotal] = useState(initialTotal);
+/**
+ * Recommended content for the home page, loaded only from the active SitecoreAI Search source.
+ * Nothing is bundled: without a configured source it shows how to connect one.
+ */
+export default function CatalogBrowser() {
+  const [items, setItems] = useState<ContentCardItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [status, setStatus] = useState<'loading' | 'ready' | 'not-configured' | 'error'>('loading');
 
   const [facets, setFacets] = useState<CatalogFacet[]>([]);
   const [selected, setSelected] = useState<Record<string, string>>({});
 
-  const [usingSitecoreApi, setUsingSitecoreApi] = useState(false);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [settingsVersion, setSettingsVersion] = useState(0);
@@ -184,10 +122,10 @@ export default function CatalogBrowser({
       setPage(1);
       setSettingsVersion((v) => v + 1);
     }
-    window.addEventListener('watts-search-settings-changed', sync);
+    window.addEventListener('search-settings-changed', sync);
     window.addEventListener('storage', sync);
     return () => {
-      window.removeEventListener('watts-search-settings-changed', sync);
+      window.removeEventListener('search-settings-changed', sync);
       window.removeEventListener('storage', sync);
     };
   }, []);
@@ -224,25 +162,16 @@ export default function CatalogBrowser({
         );
         if (ok) {
           const mapped = (data.results || []).map(mapSearchResult);
-          setUsingSitecoreApi(true);
           setItems(mapped);
           setTotal(data.total ?? mapped.length);
+          setStatus('ready');
           return;
         }
-
-        setUsingSitecoreApi(false);
-        const params = new URLSearchParams({
-          limit: String(PAGE_SIZE),
-          offset: String((page - 1) * PAGE_SIZE),
-        });
-        const res = await fetch(`/api/products?${params.toString()}`, { signal: controller.signal });
-        if (!res.ok) return;
-        const local = await res.json();
-        const mapped: ContentCardItem[] = (local.records || []).map(mapLocalRecord);
-        setItems(mapped);
-        setTotal(local.total ?? mapped.length);
-      } catch {
-        // Ignore aborted requests
+        setItems([]);
+        setTotal(0);
+        setStatus(data.configured === false ? 'not-configured' : 'error');
+      } catch (err) {
+        if (!(err instanceof DOMException && err.name === 'AbortError')) setStatus('error');
       } finally {
         setLoading(false);
       }
@@ -302,13 +231,20 @@ export default function CatalogBrowser({
         </div>
       )}
 
-      <p className="results-meta">
-        {loading
-          ? 'Loading...'
-          : `Showing ${items.length} of ${total.toLocaleString('en-US')} ${pluralLabel}${
-              usingSitecoreApi ? ' (via SitecoreAI Search API)' : ''
-            }`}
-      </p>
+      {status === 'not-configured' ? (
+        <p className="results-meta">
+          No search source is connected yet. Open <a href="/settings/">Settings</a>, add the prospect&apos;s public
+          website, generate its feed, and connect the SitecoreAI Search source to see its content here.
+        </p>
+      ) : status === 'error' ? (
+        <p className="results-meta">Could not load content from the active search source. Check its IDs in Settings.</p>
+      ) : (
+        <p className="results-meta">
+          {loading || status === 'loading'
+            ? 'Loading...'
+            : `Showing ${items.length} of ${total.toLocaleString('en-US')} ${pluralLabel} (via SitecoreAI Search API)`}
+        </p>
+      )}
 
       <ul className="product-grid">
         {items.map((item) => (

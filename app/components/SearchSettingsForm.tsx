@@ -413,7 +413,7 @@ export default function SearchSettingsForm() {
   return (
     <div className="settings-page">
       <div className="settings-nav">
-        <Link href="/">← Catalog</Link>
+        <Link href="/">← Home</Link>
         {' · '}
         <Link href="/search/">Search</Link>
       </div>

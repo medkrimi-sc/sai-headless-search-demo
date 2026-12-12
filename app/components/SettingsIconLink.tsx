@@ -13,10 +13,10 @@ export default function SettingsIconLink() {
       setActiveName(src?.name || '');
     }
     sync();
-    window.addEventListener('watts-search-settings-changed', sync);
+    window.addEventListener('search-settings-changed', sync);
     window.addEventListener('storage', sync);
     return () => {
-      window.removeEventListener('watts-search-settings-changed', sync);
+      window.removeEventListener('search-settings-changed', sync);
       window.removeEventListener('storage', sync);
     };
   }, []);

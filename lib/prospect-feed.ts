@@ -16,7 +16,7 @@ type JsonLd = Record<string, any>;
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
 const DEFAULT_LIMIT = 50;
-const MAX_HTML_CHARS = 500_000;
+const MAX_HTML_CHARS = 3_000_000; // product pages often put JSON-LD near the end of a large document
 const MAX_XML_CHARS = 5_000_000;
 const MAX_SITEMAP_FETCHES = 25;
 const MAX_SITEMAP_CHILDREN = 20;
@@ -56,14 +56,46 @@ const SECTION_ROOTS = new Set([
 
 const ASSET_RE = /\.(jpe?g|png|gif|svg|webp|avif|ico|pdf|css|js|mjs|json|xml|txt|zip|mp4|mp3|woff2?|ttf|eot)$/i;
 
-const SCHEMA_PRIORITY = ['Product', 'Event', 'NewsArticle', 'BlogPosting', 'Article'];
+/**
+ * schema.org types that describe a page's main entity, most specific first. Site-wide boilerplate
+ * (WebSite, Organization, BreadcrumbList, WebPage) is deliberately not here.
+ */
 const SCHEMA_TO_TYPE: Record<string, string> = {
   Product: 'products',
+  ProductGroup: 'products',
+  IndividualProduct: 'products',
+  ProductModel: 'products',
+  Vehicle: 'products',
+  Car: 'products',
+  Book: 'products',
+  SoftwareApplication: 'products',
+  MobileApplication: 'products',
   Event: 'events',
-  BlogPosting: 'blog',
-  Article: 'blog',
+  BusinessEvent: 'events',
+  EducationEvent: 'events',
+  ExhibitionEvent: 'events',
+  MusicEvent: 'events',
+  SportsEvent: 'events',
   NewsArticle: 'news',
+  BlogPosting: 'blog',
+  TechArticle: 'blog',
+  ScholarlyArticle: 'blog',
+  Article: 'blog',
+  Report: 'blog',
+  HowTo: 'blog',
+  Recipe: 'blog',
+  FAQPage: 'blog',
+  VideoObject: 'blog',
+  Course: 'page',
+  JobPosting: 'page',
+  Service: 'page',
+  FinancialProduct: 'products',
+  BankAccount: 'products',
+  LoanOrCredit: 'products',
+  LocalBusiness: 'page',
+  Place: 'page',
 };
+const SCHEMA_PRIORITY = Object.keys(SCHEMA_TO_TYPE);
 
 // ---------- Query parsing & SSRF guard ----------
 
@@ -103,6 +135,9 @@ export function parseProspectSite(raw: string): ProspectSite {
   const host = parsed.hostname.toLowerCase();
   if (isPrivateHost(host)) {
     throw new Error('Private or local addresses are not supported');
+  }
+  if (!host.includes('.') && !host.startsWith('[')) {
+    throw new Error('Enter a public website address, such as https://www.example.com');
   }
   return { origin: parsed.origin, host: host.replace(/^www\./, '') };
 }
@@ -257,6 +292,20 @@ async function sitemapCandidates(origin: string): Promise<string[]> {
   return Array.from(new Set([...declared, `${origin}/sitemap.xml`]));
 }
 
+/** Lower is read sooner. */
+function sitemapRank(loc: string, query: ProspectQuery): number {
+  const u = safeUrl(loc);
+  const path = (u?.pathname ?? loc).toLowerCase();
+  // "sitemap_products_1.xml" -> "_products_1" (so the word "sitemap" can't match "item")
+  const file = (path.split('/').pop() ?? '').replace(/sitemaps?/g, '_').replace(/\.xml$/, '');
+  const localized = LOCALE_SEGMENT.test(path.split('/').filter(Boolean)[0] ?? '') ? 1 : 0;
+  if (query.type === 'all') return localized;
+  const named = (t: ConcreteType) => TYPE_PATTERNS[t].test(file);
+  if (named(query.type)) return localized;
+  const otherType = (Object.keys(TYPE_KEYWORDS) as ConcreteType[]).some((t) => t !== query.type && named(t));
+  return 2 + localized + (otherType ? 2 : 0);
+}
+
 async function collectFromSitemaps(
   query: ProspectQuery,
   matches: (u: URL) => boolean,
@@ -266,6 +315,9 @@ async function collectFromSitemaps(
   const seen = new Set<string>();
   const found = new Map<string, DiscoveredUrl>();
   let fetches = 0;
+  // For "All pages", each content sitemap gets a share of the pool, so one large file (pages,
+  // collections) can't crowd out the others (products, posts).
+  let perFileQuota = candidateCap(query);
 
   while (queue.length > 0 && fetches < MAX_SITEMAP_FETCHES && Date.now() < deadline) {
     const smUrl = queue.shift() as string;
@@ -278,9 +330,19 @@ async function collectFromSitemaps(
 
     const { isIndex, entries } = parseSitemap(xml);
     if (isIndex) {
-      for (const e of entries.slice(0, MAX_SITEMAP_CHILDREN)) {
-        if (!/\.gz$/i.test(e.loc)) queue.push(e.loc);
+      const children = entries.map((e) => e.loc).filter((loc) => !/\.gz$/i.test(loc));
+      // Read the most relevant child sitemaps first: ones named for the requested type
+      // (sitemap_products_1.xml), then default-language ones before locale copies (/es-US/sitemap…).
+      const ranked = children
+        .map((loc, i) => ({ loc, rank: sitemapRank(loc, query) * 10_000 + i }))
+        .sort((x, y) => x.rank - y.rank)
+        .map((x) => x.loc);
+      queue.push(...ranked.slice(0, MAX_SITEMAP_CHILDREN));
+      if (query.type === 'all') {
+        const defaultLanguage = ranked.filter((loc) => sitemapRank(loc, query) === 0).length || ranked.length;
+        perFileQuota = Math.max(50, Math.ceil(candidateCap(query) / Math.min(defaultLanguage, MAX_SITEMAP_CHILDREN)));
       }
+      queue.sort((x, y) => sitemapRank(x, query) - sitemapRank(y, query));
       continue;
     }
 
@@ -292,7 +354,8 @@ async function collectFromSitemaps(
     }
     // For "All pages", sample the whole file evenly: sitemaps are usually grouped by section, so the
     // first N entries would all be one kind of page.
-    const stride = query.type === 'all' ? Math.max(1, Math.ceil(matching.length / candidateCap(query))) : 1;
+    const take = query.type === 'all' ? perFileQuota : candidateCap(query);
+    const stride = Math.max(1, Math.ceil(matching.length / take));
     for (let i = 0; i < matching.length; i += stride) {
       const { key, lastmod } = matching[i];
       if (!found.has(key)) found.set(key, { url: key, lastmod });
@@ -344,10 +407,23 @@ function pathSegments(url: string): string[] {
 }
 
 /** Best guess of a URL's content type from its path alone (before the page is fetched). */
+/** Folder names that hold a section's items (/products/x, /blog/x), used to guess a type from a URL. */
+const TYPE_FOLDERS: Record<ConcreteType, RegExp> = {
+  products: /^(products?|catalog|p|sku|items?|shop|store)$/,
+  events: /^(events?|webinars?|conferences?|workshops?|sessions?|calendar)$/,
+  news: /^(news|press|newsroom|press-releases?)$/,
+  blog: /^(blogs?|articles?|posts?|insights?|stories|story|resources?)$/,
+};
+
+/**
+ * Best guess of a URL's content type from its path alone (before the page is fetched). Only a
+ * folder that comes before the page's own slug counts: /products/leggings is a product, but
+ * /pages/shop-women or /collections/all-products are pages.
+ */
 function guessTypeFromPath(url: string): ConcreteType | 'page' {
-  const path = `/${pathSegments(url).join('/')}`;
+  const folders = pathSegments(url).slice(0, -1);
   for (const t of ['products', 'events', 'news', 'blog'] as const) {
-    if (TYPE_PATTERNS[t].test(path)) return t;
+    if (folders.some((f) => TYPE_FOLDERS[t].test(f))) return t;
   }
   return 'page';
 }
@@ -457,6 +533,15 @@ export interface ProspectItem {
   startDate: string | null;
   endDate: string | null;
   location: string | null;
+  /** Every schema.org type declared in the page's JSON-LD. */
+  schemaTypes?: string[];
+  /**
+   * The main entity's structured attributes, flattened (e.g. sku, gtin13, brand.name, offers.price,
+   * aggregateRating.ratingValue, Material, articleSection, keywords). Empty when the page has none.
+   */
+  attributes?: Record<string, string | number | boolean | string[]>;
+  /** The main entity's JSON-LD exactly as the page publishes it, or null. */
+  structuredData?: Record<string, unknown> | null;
   /** Internal: other title options, used to replace generic site-wide titles. Not sent in the feed. */
   titleCandidates?: string[];
   /** Internal: image options in priority order, checked for public access before the feed is sent. */
@@ -717,13 +802,14 @@ interface SiteDefaults {
   image: string;
 }
 
-const imageChecks = new Map<string, Promise<boolean>>();
+const imageChecks = new Map<string, Promise<string>>();
 
 /**
- * True when the URL serves an image publicly. Catches og:images that point at a private host (for
- * example a CMS authoring server that redirects to a login page). Results are cached.
+ * The final public URL of an image (after redirects), or '' when it does not load publicly. Catches
+ * og:images that point at a private host, e.g. a CMS authoring server that redirects to a login page.
+ * Results are cached.
  */
-function isPublicImage(url: string): Promise<boolean> {
+function publicImageUrl(url: string): Promise<string> {
   const cached = imageChecks.get(url);
   if (cached) return cached;
   const check = (async () => {
@@ -740,18 +826,19 @@ function isPublicImage(url: string): Promise<boolean> {
         });
         void res.body?.cancel();
         const type = res.headers.get('content-type') || '';
-        if (res.ok && /^image\//i.test(type)) return true;
-        if (res.ok && /text\/html/i.test(type)) return false; // a login or error page
+        const finalUrl = res.url || url;
+        if (res.ok && /^image\//i.test(type)) return finalUrl;
+        if (res.ok && /text\/html/i.test(type)) return ''; // a login or error page
         if (method === 'HEAD' && (res.status === 405 || res.status === 403 || !type)) continue;
-        if (res.ok && !type) return true;
-        return false;
+        if (res.ok && !type) return finalUrl;
+        return '';
       } catch {
-        if (method === 'GET') return false;
+        if (method === 'GET') return '';
       } finally {
         clearTimeout(timer);
       }
     }
-    return false;
+    return '';
   })();
   imageChecks.set(url, check);
   if (imageChecks.size > 5000) imageChecks.clear();
@@ -762,7 +849,8 @@ function isPublicImage(url: string): Promise<boolean> {
 async function firstPublicImage(candidates: string[]): Promise<string> {
   const unique = Array.from(new Set(candidates.filter(Boolean))).slice(0, 5);
   for (const url of unique) {
-    if (await isPublicImage(url)) return url;
+    const finalUrl = await publicImageUrl(url);
+    if (finalUrl) return finalUrl;
   }
   return '';
 }
@@ -813,16 +901,155 @@ function fallbackItem(d: DiscoveredUrl, query: ProspectQuery, site: SiteDefaults
     startDate: null,
     endDate: null,
     location: null,
+    schemaTypes: [],
+    attributes: {},
+    structuredData: null,
   };
+}
+
+// ---------- Structured data passthrough ----------
+
+type AttrValue = string | number | boolean | string[];
+
+const MAX_ATTRIBUTES = 150;
+const SKIP_KEYS = new Set(['@context', '@id', 'mainEntityOfPage', 'potentialAction', 'breadcrumb', 'isPartOf', 'publisher', 'review', 'subjectOf']);
+
+function scalar(v: unknown): string | number | boolean | null {
+  if (typeof v === 'string') {
+    const t = decodeHtml(v).replace(/\s+/g, ' ').trim();
+    return t ? t.slice(0, 1000) : null;
+  }
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'boolean') return v;
+  return null;
+}
+
+/**
+ * Flattens a JSON-LD entity into simple key/value attributes that a search index can map directly:
+ * nested objects become dot paths (offers.price, brand.name, aggregateRating.ratingValue), lists of
+ * values stay lists, and additionalProperty / PropertyValue specs become their own attributes.
+ */
+function flattenEntity(node: JsonLd, out: Record<string, AttrValue> = {}, prefix = '', depth = 0): Record<string, AttrValue> {
+  if (depth > 3) return out;
+  for (const [rawKey, value] of Object.entries(node)) {
+    if (Object.keys(out).length >= MAX_ATTRIBUTES) break;
+    if (SKIP_KEYS.has(rawKey)) continue;
+    if (rawKey === '@type' && prefix) continue; // nested types (AggregateRating, Offer…) add noise
+    const key = rawKey === '@type' ? 'schemaType' : rawKey;
+    const path = prefix ? `${prefix}.${key}` : key;
+
+    // Product specs: [{ "@type": "PropertyValue", "name": "Material", "value": "Brass" }]
+    if ((rawKey === 'additionalProperty' || rawKey === 'additionalProperties') && Array.isArray(value)) {
+      for (const pv of value) {
+        if (!pv || typeof pv !== 'object') continue;
+        const name = scalar((pv as JsonLd).name ?? (pv as JsonLd).propertyID);
+        const val = scalar((pv as JsonLd).value);
+        if (name != null && val != null) {
+          const unit = scalar((pv as JsonLd).unitText ?? (pv as JsonLd).unitCode);
+          out[String(name)] = unit != null ? `${val} ${unit}` : val;
+        }
+      }
+      continue;
+    }
+
+    const sc = scalar(value);
+    if (sc != null) {
+      out[path] = sc;
+      continue;
+    }
+    if (Array.isArray(value)) {
+      const scalars = value.map((v) => (v && typeof v === 'object' ? scalar((v as JsonLd).url ?? (v as JsonLd).name ?? (v as JsonLd).contentUrl) : scalar(v)));
+      const list = scalars.filter((v): v is string | number | boolean => v != null).map(String);
+      const objects = value.filter((v) => v && typeof v === 'object') as JsonLd[];
+      // Offers and similar lists: keep the first entry's details as well as the plain list
+      if (objects.length > 0 && /offers|variant|hasVariant/i.test(rawKey)) {
+        flattenEntity(objects[0], out, path, depth + 1);
+        if (objects.length > 1) out[`${path}.count`] = objects.length;
+      } else if (list.length > 0) {
+        out[path] = list.length === 1 ? list[0] : list.slice(0, 50);
+      }
+      continue;
+    }
+    if (value && typeof value === 'object') {
+      const obj = value as JsonLd;
+      // Small typed objects (brand, author, location) read best as their name or URL
+      const label = scalar(obj.name ?? obj.text ?? obj['@value']);
+      const nestedKeys = Object.keys(obj).filter((k) => !SKIP_KEYS.has(k) && k !== '@type');
+      if (label != null && nestedKeys.length <= 2) {
+        out[path] = label;
+      } else {
+        flattenEntity(obj, out, path, depth + 1);
+      }
+    }
+  }
+  return out;
+}
+
+/** Attributes from product:* / article:* / og:price:* meta tags (common when JSON-LD is missing). */
+function metaAttributes(meta: Map<string, string>): Record<string, AttrValue> {
+  const out: Record<string, AttrValue> = {};
+  for (const [k, v] of meta) {
+    if (/^(product|article|og:price|og:product|book|profile|event|music|video):/.test(k) && v) out[k] = v.slice(0, 1000);
+  }
+  return out;
+}
+
+/** schema.org microdata on the page (itemprop attributes), for sites without JSON-LD. */
+function microdata(html: string): { schemaType: string | null; attributes: Record<string, AttrValue> } {
+  const scope = html.match(/itemtype=["']https?:\/\/schema\.org\/([A-Za-z]+)["']/i);
+  if (!scope || !SCHEMA_TO_TYPE[scope[1]]) return { schemaType: null, attributes: {} };
+  const region = html.slice(scope.index ?? 0, (scope.index ?? 0) + 200_000);
+  const attributes: Record<string, AttrValue> = {};
+  for (const m of region.matchAll(/<([a-z0-9]+)\b([^>]*\bitemprop=["']([^"']+)["'][^>]*)>([^<]{0,500})/gi)) {
+    if (Object.keys(attributes).length >= MAX_ATTRIBUTES) break;
+    const [, tag, attrs, prop, text] = m;
+    const value =
+      attr(attrs, 'content') ||
+      (/^(a|link)$/i.test(tag) ? attr(attrs, 'href') : '') ||
+      (/^(img|source)$/i.test(tag) ? attr(attrs, 'src') : '') ||
+      decodeHtml(text).replace(/\s+/g, ' ').trim();
+    if (value && !(prop in attributes)) attributes[prop] = value.slice(0, 1000);
+  }
+  return { schemaType: scope[1], attributes };
+}
+
+function allSchemaTypes(nodes: JsonLd[]): string[] {
+  const types = new Set<string>();
+  for (const n of nodes) {
+    for (const t of Array.isArray(n['@type']) ? n['@type'] : [n['@type']]) if (typeof t === 'string') types.add(t);
+  }
+  return Array.from(types);
 }
 
 function parseItem(html: string, pageUrl: string, d: DiscoveredUrl, query: ProspectQuery, site: SiteDefaults): ProspectItem {
   const meta = metaMap(html);
-  const primary = pickPrimary(jsonLdNodes(html));
-  const node: JsonLd = primary?.node ?? {};
-  const schemaType = primary?.schemaType ?? null;
-  const offer: JsonLd | undefined = Array.isArray(node.offers) ? node.offers[0] : node.offers;
-  const priceRaw = offer?.price ?? offer?.lowPrice;
+  const ldNodes = jsonLdNodes(html);
+  const typed = pickPrimary(ldNodes);
+  // Sites often publish extra facts (e.g. aggregateRating) in separate untyped blocks: merge them in
+  const primary = typed
+    ? {
+        ...typed,
+        node: ldNodes
+          .filter((n) => n['@type'] == null)
+          .reduce<JsonLd>((acc, n) => ({ ...n, ...acc }), typed.node),
+      }
+    : null;
+  // Content pages without a specific entity still describe themselves (WebPage, CollectionPage…)
+  const pageNode = primary
+    ? null
+    : ldNodes.find((n) =>
+        (Array.isArray(n['@type']) ? n['@type'] : [n['@type']]).some(
+          (t: unknown) => typeof t === 'string' && /^(WebPage|CollectionPage|ItemPage|AboutPage|ContactPage|ProfilePage|MedicalWebPage|QAPage|FAQPage)$/.test(t)
+        )
+      ) ?? null;
+  const micro = primary ? null : microdata(html);
+  // Without JSON-LD, microdata fills the same role (name, description, image, offers…)
+  const node: JsonLd = primary?.node ?? (micro?.schemaType ? { ...micro.attributes } : {});
+  const schemaType = primary?.schemaType ?? micro?.schemaType ?? null;
+  // A ProductGroup keeps its offers on the variants
+  const firstOf = (v: unknown): JsonLd | undefined => (Array.isArray(v) ? v[0] : v) as JsonLd | undefined;
+  const offer: JsonLd | undefined = firstOf(node.offers) ?? firstOf(firstOf(node.hasVariant)?.offers);
+  const priceRaw = offer?.price ?? offer?.lowPrice ?? node.price;
   const base = baseUrlOf(html, pageUrl);
   const content = contentBlock(html);
 
@@ -878,11 +1105,19 @@ function parseItem(html: string, pageUrl: string, d: DiscoveredUrl, query: Prosp
     brand: pickText(node.brand) || null,
     sku: pickText(node.sku) || pickText(node.mpn) || null,
     price: isNumeric(priceRaw) ? Number(priceRaw) : null,
-    currency: pickText(offer?.priceCurrency) || null,
+    currency: pickText(offer?.priceCurrency ?? node.priceCurrency) || null,
     availability: pickText(offer?.availability).replace(/^https?:\/\/schema\.org\//i, '') || null,
     startDate: pickText(node.startDate) || null,
     endDate: pickText(node.endDate) || null,
     location: locationText(node.location) || null,
+    schemaTypes: allSchemaTypes(ldNodes),
+    // Everything the page declares about its main entity, flattened for index mapping
+    attributes: {
+      ...metaAttributes(meta),
+      ...(primary ? flattenEntity(primary.node) : pageNode ? flattenEntity(pageNode) : micro?.attributes ?? {}),
+    },
+    // The page's own structured data, untouched
+    structuredData: primary?.node ?? pageNode ?? null,
     titleCandidates,
     imageCandidates,
   };

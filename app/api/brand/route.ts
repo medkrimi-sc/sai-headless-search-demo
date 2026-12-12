@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { grabBrand } from '@/lib/brand';
+import { parseProspectSite } from '@/lib/prospect-feed';
 
 export const maxDuration = 30;
 
@@ -9,27 +10,14 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Missing url parameter' }, { status: 400 });
   }
 
-  const normalizedUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+  // Same validation as the feed: public http(s) sites only (no localhost, private or link-local IPs)
   let parsed: URL;
   try {
-    parsed = new URL(normalizedUrl);
-  } catch {
-    return NextResponse.json({ error: 'Invalid website URL' }, { status: 400 });
-  }
-
-  if (!['http:', 'https:'].includes(parsed.protocol)) {
-    return NextResponse.json({ error: 'Only http/https URLs are supported' }, { status: 400 });
-  }
-
-  const host = parsed.hostname.toLowerCase();
-  if (
-    host === 'localhost' ||
-    host === '127.0.0.1' ||
-    host.startsWith('10.') ||
-    host.startsWith('192.168.') ||
-    host.endsWith('.local')
-  ) {
-    return NextResponse.json({ error: 'Private or local addresses are not supported' }, { status: 400 });
+    const site = parseProspectSite(rawUrl);
+    parsed = new URL(/^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`);
+    if (parsed.origin !== site.origin) throw new Error('Invalid website URL');
+  } catch (err) {
+    return NextResponse.json({ error: err instanceof Error ? err.message : 'Invalid website URL' }, { status: 400 });
   }
 
   const result = await grabBrand(parsed.toString());

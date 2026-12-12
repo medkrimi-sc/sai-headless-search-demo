@@ -47,10 +47,10 @@ export function BrandThemeSync() {
       }
     }
     applyTheme();
-    window.addEventListener('watts-search-settings-changed', applyTheme);
+    window.addEventListener('search-settings-changed', applyTheme);
     window.addEventListener('storage', applyTheme);
     return () => {
-      window.removeEventListener('watts-search-settings-changed', applyTheme);
+      window.removeEventListener('search-settings-changed', applyTheme);
       window.removeEventListener('storage', applyTheme);
     };
   }, []);
@@ -69,10 +69,10 @@ export function BrandHeaderLogo() {
       setName(src?.name || '');
     }
     sync();
-    window.addEventListener('watts-search-settings-changed', sync);
+    window.addEventListener('search-settings-changed', sync);
     window.addEventListener('storage', sync);
     return () => {
-      window.removeEventListener('watts-search-settings-changed', sync);
+      window.removeEventListener('search-settings-changed', sync);
       window.removeEventListener('storage', sync);
     };
   }, []);
@@ -97,10 +97,10 @@ export function BrandTitle({ fallback = 'SitecoreAI Search Sandbox' }: { fallbac
       setName(src?.name?.trim() || '');
     }
     sync();
-    window.addEventListener('watts-search-settings-changed', sync);
+    window.addEventListener('search-settings-changed', sync);
     window.addEventListener('storage', sync);
     return () => {
-      window.removeEventListener('watts-search-settings-changed', sync);
+      window.removeEventListener('search-settings-changed', sync);
       window.removeEventListener('storage', sync);
     };
   }, []);

@@ -1549,3 +1549,34 @@ img {
 .footer-bar-xs {
   width: 24%;
 }
+
+.feed-card-attrs {
+  font-size: 0.78rem;
+  color: #4b5563;
+}
+.feed-card-attrs summary {
+  cursor: pointer;
+  color: var(--brand-color, #0057b8);
+  font-weight: 600;
+}
+.feed-card-attrs dl {
+  margin: 0.35rem 0 0;
+  display: grid;
+  gap: 0.15rem;
+  max-height: 220px;
+  overflow: auto;
+}
+.feed-card-attrs dl > div {
+  display: grid;
+  grid-template-columns: minmax(120px, 34%) 1fr;
+  gap: 0.5rem;
+}
+.feed-card-attrs dt {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #111;
+  overflow-wrap: anywhere;
+}
+.feed-card-attrs dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

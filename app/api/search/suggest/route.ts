@@ -11,6 +11,7 @@ function extractOverrides(req: NextRequest): SitecoreSearchOverrides {
     contextId: req.headers.get('x-sitecore-context-id') || undefined,
     searchIndexId: req.headers.get('x-sitecore-index-id') || undefined,
     locale: req.headers.get('x-sitecore-locale') || undefined,
+    websiteUrl: req.headers.get('x-source-website-url') || undefined,
   };
 }
 
@@ -55,7 +56,7 @@ export async function GET(req: NextRequest) {
 
     clearTimeout(timeoutId);
 
-    const previewResults = (response.previewResults || []).map(normalizeSearchDocument);
+    const previewResults = (response.previewResults || []).map((d) => normalizeSearchDocument(d, overrides.websiteUrl));
 
     return NextResponse.json({
       configured: true,

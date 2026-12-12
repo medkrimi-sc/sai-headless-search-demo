@@ -1,6 +1,0 @@
-{
-  "rewrites": [
-    { "source": "/sitemap.xml/", "destination": "/sitemap.xml" },
-    { "source": "/sitemap-sample.xml/", "destination": "/sitemap-sample.xml" }
-  ]
-}

@@ -33,6 +33,12 @@ If you don't already have a SitecoreAI Search Content Source indexed for the pro
    - **XML Sitemap URL**: `/api/sitemap/?url=https://www.example.com&type=events&limit=200`
 5. Use that public URL (once deployed to Vercel) to create and crawl a new **SitecoreAI Search Content Source**.
 
+What each feed item contains:
+
+- **Always**: `url` (the page on the prospect's site), `title`, `description`, `image` and `contentType`. The image is the final public URL after redirects, checked to load; when a page has none, the site's default image is used.
+- **When the page publishes structured data** (JSON-LD, microdata, or `product:*` / `article:*` meta tags): `structuredData` holds the page's main entity exactly as published, and `attributes` holds the same data flattened for index mapping, e.g. `sku`, `gtin13`, `brand`, `offers.price`, `offers.availability`, `aggregateRating.ratingValue`, product specs from `additionalProperty` (`Material`, `Weight`), or `headline`, `author`, `datePublished`, `articleSection`, `keywords` for content.
+- **When it doesn't**: just the fields above, read from og tags, the page title and the first paragraph and image of the main content.
+
 ### Step 2: Connect the SitecoreAI Search Source in `/settings/`
 
 1. Click the **gear icon** in the top-right header to open **`/settings/`**.
@@ -54,6 +60,7 @@ If you don't already have a SitecoreAI Search Content Source indexed for the pro
   - Brand-colored keyword highlighting in results and removable keyword chip
   - Sort dropdown with automatic fallback if a field isn't sortable in the index
   - Optional **Search debug info** panel at the bottom (toggleable in `/settings/`)
+- **Links**: every result, preview and card opens the page on the prospect's own site. Relative URLs in the index resolve against the source's **Website URL**.
 - **Share with colleagues**: Click **Copy share link** in `/settings/` to generate a URL that preloads the source IDs, logo, and brand color in another browser.
 
 ---

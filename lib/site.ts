@@ -1,6 +1,5 @@
 /**
- * Canonical base URL for the site (used for og:url, sitemap, etc.).
- * Same logic as scripts/generate-sitemap.js.
+ * Canonical base URL of this app (used for metadataBase / og:url).
  */
 export function getBaseUrl(): string {
   const custom = process.env.NEXT_PUBLIC_SITE_URL?.trim();
