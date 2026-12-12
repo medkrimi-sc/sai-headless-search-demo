@@ -76,23 +76,6 @@ What each feed item contains:
 
 ---
 
-## Access gate
-
-Every page and the search and brand APIs sit behind a sign-in page (`/access/`). Anyone who enters an email address on an allowed domain gets in for 30 days; everyone else is declined. `/api/feed/` and `/api/sitemap/` stay public so the SitecoreAI Search crawler can read them.
-
-Every attempt, allowed or declined, and every sign-out is logged as one JSON line starting with `[access]`. On Vercel, open the project's **Logs** and search for `[access]`.
-
-| Variable | Purpose |
-| --- | --- |
-| `ACCESS_SECRET` | Signs the session cookie. **Set this in production** (any long random string); without it, people are asked to sign in again whenever a new server instance starts. |
-| `ACCESS_ALLOWED_DOMAINS` | Comma-separated email domains allowed in. Default `sitecore.com`. |
-| `ACCESS_LOG_WEBHOOK_URL` | Optional. Each attempt is also POSTed here as JSON, with a `text` field, so a Slack incoming webhook, Zapier or Make can keep a running log. |
-| `ACCESS_DISABLED` | `true` turns the gate off, e.g. for local development. |
-
-The gate checks the email's domain only; it does not prove the person owns the address. It keeps casual visitors out of a demo, not a determined one.
-
----
-
 ## Pinned and boosted results
 
 Search results placed by a rule get a badge (**Pinned · #1** or **Boosted**), a highlighted card, and a tooltip on hover or keyboard focus that explains why. The Search API doesn't say which results a rule placed, so the app works it out:
