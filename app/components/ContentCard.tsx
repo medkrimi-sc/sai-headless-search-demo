@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { ContentKind } from '@/lib/sitecore-search';
 import HighlightText from './HighlightText';
+import RankBadge, { type RankingInfo } from './RankBadge';
 
 export interface ContentCardItem {
   id: string;
@@ -22,6 +23,8 @@ export interface ContentCardItem {
   endDate?: string;
   location?: string;
   author?: string;
+  /** Set when a pin or boost rule placed this result (see lib/merchandising.ts). */
+  ranking?: RankingInfo;
 }
 
 function formatDisplayDate(raw?: string): string {
@@ -110,7 +113,8 @@ export default function ContentCard({
   if (kind === 'event') {
     const dateLabel = formatEventRange(item.startDate, item.endDate) || formatDisplayDate(item.publishedAt);
     return (
-      <li className="product-card content-card-event">
+      <li className={`product-card content-card-event${item.ranking ? ` rank-card rank-card-${item.ranking.kind}` : ''}`}>
+        <RankBadge ranking={item.ranking} />
         <Link href={href} className="product-card-link" {...linkProps}>
           <div className="content-cover-wrap content-cover-event">
             {item.image ? (
@@ -156,7 +160,8 @@ export default function ContentCard({
     const dateLabel = formatDisplayDate(item.publishedAt);
     const badgeLabel = kind === 'news' ? 'News' : 'Article';
     return (
-      <li className="product-card content-card-article">
+      <li className={`product-card content-card-article${item.ranking ? ` rank-card rank-card-${item.ranking.kind}` : ''}`}>
+        <RankBadge ranking={item.ranking} />
         <Link href={href} className="product-card-link" {...linkProps}>
           <div className="content-cover-wrap content-cover-article">
             {item.image ? (
@@ -199,7 +204,8 @@ export default function ContentCard({
   // 3. PRODUCT CARD (price, part #, model, SKU when the source has them)
   if (kind === 'product') {
     return (
-      <li className="product-card">
+      <li className={`product-card${item.ranking ? ` rank-card rank-card-${item.ranking.kind}` : ''}`}>
+        <RankBadge ranking={item.ranking} />
         <Link href={href} className="product-card-link" {...linkProps}>
           <div className="product-thumb-wrap">
             {item.image ? (
@@ -259,7 +265,8 @@ export default function ContentCard({
   // 4. GENERIC PAGE / CONTENT CARD
   const dateLabel = formatDisplayDate(item.publishedAt || item.startDate);
   return (
-    <li className="product-card content-card-article">
+    <li className={`product-card content-card-article${item.ranking ? ` rank-card rank-card-${item.ranking.kind}` : ''}`}>
+        <RankBadge ranking={item.ranking} />
       <Link href={href} className="product-card-link" {...linkProps}>
         <div className="content-cover-wrap content-cover-article">
           {item.image ? (

@@ -24,6 +24,10 @@ export default function SiteHeader({ subtitle }: SiteHeaderProps) {
         <Link href="/">Home</Link>
         <Link href="/search/">Search</Link>
         <SettingsIconLink />
+        {/* Plain link: a full navigation so the server clears the session cookie */}
+        <a href="/api/access/logout/" className="header-signout">
+          Sign out
+        </a>
       </nav>
     </header>
   );

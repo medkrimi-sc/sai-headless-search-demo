@@ -6,6 +6,7 @@ import {
   normalizeSearchDocument,
   type SitecoreSearchOverrides,
 } from '@/lib/sitecore-search';
+import { explainRanking, pinnedIds } from '@/lib/merchandising';
 
 interface SearchPayload {
   keyphrase?: string;
@@ -209,13 +210,27 @@ async function executeSearch(payload: SearchPayload, headerOverrides: SitecoreSe
       }
     }
 
+    // Mark results placed by pin and boost rules (the API doesn't say which), for the demo UI
+    const pinned = await pinnedIds(
+      service,
+      config.searchIndexId,
+      `${config.contextId}|${config.searchIndexId}|${config.locale || ''}`,
+      config.locale
+    );
+    const explained = explainRanking(results, {
+      pinned,
+      keyphrase: autoCorrectedQuery || keyphrase || '',
+      offset,
+      relevanceOrder: !payload.sort,
+    });
+
     return NextResponse.json({
       configured: true,
       latencyMs: Date.now() - startedAt,
       total,
       limit,
       offset,
-      results,
+      results: explained,
       facets,
       didYouMean,
       autoCorrectedQuery,

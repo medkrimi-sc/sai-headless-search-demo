@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import type { FacetResult, FacetValue } from '@sitecore-content-sdk/search';
-import type { NormalizedSearchResult } from '@/lib/sitecore-search';
+import { matchRuleNote, parseRuleNotes, type ExplainedResult } from '@/lib/merchandising';
 import {
   buildSearchOverrideHeaders,
   getActiveSearchSource,
@@ -22,7 +22,7 @@ interface SearchApiResponse {
   total: number;
   limit: number;
   offset: number;
-  results: NormalizedSearchResult[];
+  results: ExplainedResult[];
   facets: FacetResult[];
   didYouMean?: string[];
   autoCorrectedQuery?: string | null;
@@ -199,7 +199,7 @@ export default function SearchExperience() {
   const [configured, setConfigured] = useState(true);
   const [error, setError] = useState('');
   const [total, setTotal] = useState(0);
-  const [results, setResults] = useState<NormalizedSearchResult[]>([]);
+  const [results, setResults] = useState<ExplainedResult[]>([]);
   const [facets, setFacets] = useState<FacetResult[]>([]);
   const [didYouMean, setDidYouMean] = useState<string[]>([]);
   const [autoCorrectedQuery, setAutoCorrectedQuery] = useState<string | null>(null);
@@ -282,7 +282,21 @@ export default function SearchExperience() {
         setConfigured(data.configured !== false);
         if (data.error) setError(data.error);
         setTotal(data.total || 0);
-        setResults(Array.isArray(data.results) ? data.results : []);
+        // Add the rule names the presenter set for this source in Settings
+        const notes = parseRuleNotes(activeSource?.ruleNotes);
+        const offsetBase = (data.offset ?? 0) + 1;
+        setResults(
+          (Array.isArray(data.results) ? data.results : []).map((r, i) => {
+            const note = notes.length ? matchRuleNote(notes, r.url, r.name) : null;
+            if (!note) return r;
+            const ranking = r.ranking
+              ? { ...r.ranking }
+              : note.kind
+                ? { kind: note.kind, position: offsetBase + i, reason: 'Marked as placed by this rule in Settings.' }
+                : undefined;
+            return ranking ? { ...r, ranking: { ...ranking, ruleName: note.label } } : r;
+          })
+        );
         setFacets(Array.isArray(data.facets) ? data.facets : []);
         setDidYouMean(Array.isArray(data.didYouMean) ? data.didYouMean : []);
         setAutoCorrectedQuery(data.autoCorrectedQuery || null);
@@ -405,7 +419,7 @@ export default function SearchExperience() {
               return (
                 <details key={facet.name} open className="facet-group">
                   <summary className="facet-title">{facet.name}</summary>
-                  {values.length > 4 && (
+                  {values.length >= 2 && (
                     <div className="facet-search-wrap">
                       <input
                         type="search"

@@ -7,6 +7,11 @@ export interface SavedSearchSource {
   websiteUrl?: string;
   logoUrl?: string;
   brandColor?: string;
+  /**
+   * Optional names for this source's pin and boost rules, shown in result tooltips during demos.
+   * One per line: "url or title fragment = Rule name", optionally prefixed "pin:" or "boost:".
+   */
+  ruleNotes?: string;
 }
 
 export interface BrowserSearchSettings {
@@ -24,8 +29,10 @@ export const DEFAULT_SETTINGS: BrowserSearchSettings = {
     {
       id: 'src_mxjfe27j_w2tuz',
       name: 'Prospera',
-      contextId: 'REDACTED_CONTEXT_ID',
-      searchIndexId: 'REDACTED_SEARCH_INDEX_ID',
+      // No IDs in code: with these empty, the server uses SITECORE_EDGE_CONTEXT_ID and
+      // SITECORE_SEARCH_INDEX_ID from its environment, so they never reach the browser or the repo.
+      contextId: '',
+      searchIndexId: '',
       websiteUrl: 'https://prospera-sym.vercel.app/',
       logoUrl:
         'https://prospera-sym.vercel.app/api/media?src=https%3A%2F%2Fxmc-scaiseuse1203d-sitecoreais98b8-prod725f.sitecorecloud.io%2F-%2Fmedia%2FProject%2Findustry-verticals%2Fprospera%2Fpages%2Fprospera-dark1.png%3Fh%3D1728%26iar%3D0%26w%3D7708%26ttc%3D63932616565%26tt%3DF7338E79E76C7ED1B631D7F7B87AC74D%26hash%3D07F150B32179187D2A9DE00BEBE76CAE',

@@ -29,6 +29,7 @@ export default function SearchSettingsForm() {
   const [contextId, setContextId] = useState('');
   const [searchIndexId, setSearchIndexId] = useState('');
   const [locale, setLocale] = useState('');
+  const [ruleNotes, setRuleNotes] = useState('');
   const [websiteUrl, setWebsiteUrl] = useState('');
   const [logoUrl, setLogoUrl] = useState('');
   const [brandColor, setBrandColor] = useState('#0057b8');
@@ -57,6 +58,7 @@ export default function SearchSettingsForm() {
       setContextId(sharedContextId || '');
       setSearchIndexId(sharedSourceId || '');
       setLocale(sharedLocale || '');
+      setRuleNotes(searchParams.get('rules') || '');
       setWebsiteUrl(sharedWebsite || '');
       setLogoUrl(sharedLogo || '');
       setBrandColor(sharedColor || '#0057b8');
@@ -74,6 +76,7 @@ export default function SearchSettingsForm() {
       setContextId(active.contextId);
       setSearchIndexId(active.searchIndexId);
       setLocale(active.locale || '');
+      setRuleNotes(active.ruleNotes || '');
       setWebsiteUrl(active.websiteUrl || '');
       setLogoUrl(active.logoUrl || '');
       setBrandColor(active.brandColor || '#0057b8');
@@ -124,13 +127,15 @@ export default function SearchSettingsForm() {
     const cleanColor = brandColor.trim();
     const cleanName = name.trim() || `Source ${settings.sources.length + 1}`;
 
-    if (!cleanContextId || !cleanIndexId) {
-      setStatusMessage('Please provide both Sitecore Edge context ID and Search source ID.');
+    // Both empty is allowed: the server then uses its own environment settings
+    if (Boolean(cleanContextId) !== Boolean(cleanIndexId)) {
+      setStatusMessage('Provide both the Sitecore Edge context ID and the Search source ID, or leave both empty to use the server settings.');
       return;
     }
 
     const brandFields = {
       ...(cleanLocale ? { locale: cleanLocale } : { locale: undefined }),
+      ruleNotes: ruleNotes.trim() || undefined,
       ...(cleanWebsite ? { websiteUrl: cleanWebsite } : { websiteUrl: undefined }),
       ...(cleanLogo ? { logoUrl: cleanLogo } : { logoUrl: undefined }),
       ...(cleanColor ? { brandColor: cleanColor } : { brandColor: undefined }),
@@ -181,6 +186,7 @@ export default function SearchSettingsForm() {
     setContextId('');
     setSearchIndexId('');
     setLocale('');
+    setRuleNotes('');
     setWebsiteUrl('');
     setLogoUrl('');
     setBrandColor('#0057b8');
@@ -193,6 +199,7 @@ export default function SearchSettingsForm() {
     setContextId(src.contextId);
     setSearchIndexId(src.searchIndexId);
     setLocale(src.locale || '');
+    setRuleNotes(src.ruleNotes || '');
     setWebsiteUrl(src.websiteUrl || '');
     setLogoUrl(src.logoUrl || '');
     setBrandColor(src.brandColor || '#0057b8');
@@ -205,6 +212,7 @@ export default function SearchSettingsForm() {
     setContextId(src.contextId);
     setSearchIndexId(src.searchIndexId);
     setLocale(src.locale || '');
+    setRuleNotes(src.ruleNotes || '');
     setWebsiteUrl(src.websiteUrl || '');
     setLogoUrl(src.logoUrl || '');
     setBrandColor(src.brandColor || '#0057b8');
@@ -236,6 +244,7 @@ export default function SearchSettingsForm() {
       setContextId(nextActive.contextId);
       setSearchIndexId(nextActive.searchIndexId);
       setLocale(nextActive.locale || '');
+      setRuleNotes(nextActive.ruleNotes || '');
       setWebsiteUrl(nextActive.websiteUrl || '');
       setLogoUrl(nextActive.logoUrl || '');
       setBrandColor(nextActive.brandColor || '#0057b8');
@@ -245,6 +254,7 @@ export default function SearchSettingsForm() {
       setContextId('');
       setSearchIndexId('');
       setLocale('');
+      setRuleNotes('');
       setWebsiteUrl('');
       setLogoUrl('');
       setBrandColor('#0057b8');
@@ -258,6 +268,7 @@ export default function SearchSettingsForm() {
     if (contextId.trim()) params.set('contextId', contextId.trim());
     if (searchIndexId.trim()) params.set('sourceId', searchIndexId.trim());
     if (locale.trim()) params.set('locale', locale.trim());
+    if (ruleNotes.trim()) params.set('rules', ruleNotes.trim());
     if (websiteUrl.trim()) params.set('websiteUrl', websiteUrl.trim());
     if (logoUrl.trim()) params.set('logoUrl', logoUrl.trim());
     if (brandColor.trim()) params.set('brandColor', brandColor.trim());
@@ -326,6 +337,7 @@ export default function SearchSettingsForm() {
           contextId: s.contextId.trim(),
           searchIndexId: s.searchIndexId.trim(),
           ...(s.locale ? { locale: String(s.locale).trim() } : {}),
+          ...(s.ruleNotes ? { ruleNotes: String(s.ruleNotes) } : {}),
           ...(s.websiteUrl ? { websiteUrl: String(s.websiteUrl).trim() } : {}),
           ...(s.logoUrl ? { logoUrl: String(s.logoUrl).trim() } : {}),
           ...(s.brandColor ? { brandColor: String(s.brandColor).trim() } : {}),
@@ -345,6 +357,7 @@ export default function SearchSettingsForm() {
       setContextId(active.contextId);
       setSearchIndexId(active.searchIndexId);
       setLocale(active.locale || '');
+      setRuleNotes(active.ruleNotes || '');
       setWebsiteUrl(active.websiteUrl || '');
       setLogoUrl(active.logoUrl || '');
       setBrandColor(active.brandColor || '#0057b8');
@@ -393,6 +406,7 @@ export default function SearchSettingsForm() {
       setContextId(active.contextId);
       setSearchIndexId(active.searchIndexId);
       setLocale(active.locale || '');
+      setRuleNotes(active.ruleNotes || '');
       setWebsiteUrl(active.websiteUrl || '');
       setLogoUrl(active.logoUrl || '');
       setBrandColor(active.brandColor || '#0057b8');
@@ -402,6 +416,7 @@ export default function SearchSettingsForm() {
       setContextId('');
       setSearchIndexId('');
       setLocale('');
+      setRuleNotes('');
       setWebsiteUrl('');
       setLogoUrl('');
       setBrandColor('#0057b8');
@@ -466,8 +481,8 @@ export default function SearchSettingsForm() {
                       {src.locale && <span className="badge badge-cat">{src.locale}</span>}
                     </div>
                     <div className="saved-source-ids">
-                      <span>Context: <code>{src.contextId}</code></span>
-                      <span>Source: <code>{src.searchIndexId}</code></span>
+                      <span>Context: <code>{src.contextId || 'server setting'}</code></span>
+                      <span>Source: <code>{src.searchIndexId || 'server setting'}</code></span>
                     </div>
                   </div>
                   <div className="saved-source-actions">
@@ -544,7 +559,7 @@ export default function SearchSettingsForm() {
               type="text"
               value={contextId}
               onChange={(e) => setContextId(e.target.value)}
-              placeholder="e.g. REDACTED_CONTEXT_ID"
+              placeholder="From the Developer settings tab in SitecoreAI Deploy"
               className="settings-input settings-input-mono"
             />
           </div>
@@ -555,7 +570,7 @@ export default function SearchSettingsForm() {
               type="text"
               value={searchIndexId}
               onChange={(e) => setSearchIndexId(e.target.value)}
-              placeholder="e.g. REDACTED_SEARCH_INDEX_ID"
+              placeholder="e.g. 00000000-0000-0000-0000-000000000000"
               className="settings-input settings-input-mono"
             />
           </div>
@@ -628,6 +643,23 @@ export default function SearchSettingsForm() {
               </div>
             </div>
           </div>
+        </div>
+
+        <div className="settings-field">
+          <label htmlFor="rule-notes">Rule names for the demo (optional)</label>
+          <textarea
+            id="rule-notes"
+            rows={3}
+            value={ruleNotes}
+            onChange={(e) => setRuleNotes(e.target.value)}
+            placeholder={'/business/business-checking = Q4 business accounts campaign\nboost: /support/ = Support content boost'}
+            className="settings-input settings-input-mono"
+          />
+          <span className="settings-note">
+            Pinned and boosted results are detected automatically and get a badge in search. Name their rules here
+            so the tooltip says which rule placed them: one per line, &quot;URL or title fragment = Rule name&quot;.
+            Start a line with <code>pin:</code> or <code>boost:</code> to badge a result the detection misses.
+          </span>
         </div>
 
         <label className="settings-checkbox-row">

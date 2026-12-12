@@ -35,6 +35,7 @@ interface SearchApiResult {
   endDate?: string;
   location?: string;
   author?: string;
+  ranking?: ContentCardItem['ranking'];
 }
 
 interface SearchApiResponse {
@@ -97,6 +98,7 @@ function mapSearchResult(r: SearchApiResult): ContentCardItem {
     endDate: r.endDate || '',
     location: r.location || '',
     author: r.author || '',
+    ranking: r.ranking,
   };
 }
 

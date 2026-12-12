@@ -1580,3 +1580,194 @@ img {
   margin: 0;
   overflow-wrap: anywhere;
 }
+
+/* Sign-in gate */
+.access-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+  background: #f4f5f7;
+}
+.access-card {
+  width: 100%;
+  max-width: 400px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 2rem;
+  display: grid;
+  gap: 0.6rem;
+  box-shadow: 0 8px 24px rgba(17, 24, 39, 0.06);
+}
+.access-title {
+  margin: 0;
+  font-size: 1.5rem;
+}
+.access-label {
+  font-weight: 600;
+  font-size: 0.9rem;
+  margin-top: 0.4rem;
+}
+.access-error {
+  margin: 0;
+  color: #b42318;
+  font-size: 0.9rem;
+}
+.access-submit {
+  margin-top: 0.4rem;
+  width: 100%;
+}
+.header-signout {
+  font-size: 0.85rem;
+  color: #6b7280;
+}
+
+/* ---------- Pinned / boosted results (demo storytelling) ---------- */
+.rank-card {
+  position: relative;
+  overflow: visible;
+  --rank-color: var(--brand-color, #0057b8);
+}
+.rank-card-boosted {
+  --rank-color: #d97706;
+}
+.rank-card .product-card-link {
+  display: block;
+  overflow: hidden;
+  border-radius: inherit;
+}
+/* Animated ring around the card */
+.rank-card::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 11px;
+  padding: 2px;
+  background: conic-gradient(from var(--rank-angle, 0deg), var(--rank-color), transparent 30%, var(--rank-color) 55%, transparent 80%, var(--rank-color));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  animation: rank-spin 4s linear infinite;
+}
+.rank-card-boosted::before {
+  background: linear-gradient(135deg, var(--rank-color), rgba(217, 119, 6, 0.25));
+  animation: none;
+}
+.rank-card:hover,
+.rank-card:focus-within {
+  z-index: 5;
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--rank-color) 28%, transparent);
+}
+@property --rank-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+@keyframes rank-spin {
+  to {
+    --rank-angle: 360deg;
+  }
+}
+
+.rank-badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 3;
+}
+.rank-badge-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.28rem 0.6rem;
+  border: 0;
+  border-radius: 999px;
+  font: 600 0.75rem/1 inherit;
+  font-family: inherit;
+  color: #fff;
+  background: var(--rank-color, #0057b8);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  cursor: help;
+}
+.rank-badge-pinned .rank-badge-chip {
+  animation: rank-pulse 2.4s ease-in-out infinite;
+}
+@keyframes rank-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--rank-color) 55%, transparent), 0 2px 8px rgba(0, 0, 0, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 0 7px transparent, 0 2px 8px rgba(0, 0, 0, 0.25);
+  }
+}
+.rank-badge-chip:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.rank-tooltip {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  width: 280px;
+  padding: 0.8rem 0.9rem;
+  border-radius: 10px;
+  background: #111827;
+  color: #f9fafb;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.3);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s;
+  pointer-events: none;
+}
+.rank-tooltip::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  left: 18px;
+  border: 6px solid transparent;
+  border-top: 0;
+  border-bottom-color: #111827;
+}
+.rank-card:hover .rank-tooltip,
+.rank-badge:focus-within .rank-tooltip {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+.rank-tooltip-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: color-mix(in srgb, var(--rank-color) 45%, #fff);
+  margin-bottom: 0.35rem;
+}
+.rank-tooltip-rule {
+  margin-bottom: 0.35rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+}
+.rank-tooltip p {
+  margin: 0 0 0.45rem;
+}
+.rank-tooltip-foot {
+  color: #9ca3af;
+  font-size: 0.72rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rank-card::before,
+  .rank-badge-pinned .rank-badge-chip {
+    animation: none;
+  }
+  .rank-tooltip {
+    transition: none;
+  }
+}
